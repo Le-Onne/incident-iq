@@ -15,7 +15,7 @@ from typing import Any
 from backend.app.agents import prompts
 from backend.app.agents.config import AgentSettings
 from backend.app.agents.executor import ToolExecutor
-from backend.app.agents.llm import LLMClient
+from backend.app.agents.llm import LLMAPIError, LLMClient, LLMError
 from backend.app.agents.report import build_report
 from backend.app.agents.schemas import (
     Evidence,
@@ -39,6 +39,16 @@ class Deps:
     executor: ToolExecutor
     settings: AgentSettings
     started: float = field(default_factory=time.monotonic)
+
+
+def _step_failed(node: str, exc: Exception) -> str:
+    log.warning("[%s] step failed: %s", node, exc)
+    return f"step failed: {node}: {exc}"
+
+
+def _recoverable(exc: Exception) -> bool:
+    """A bad answer from the model (schema, refusal, length) degrades the run; an API failure stops it."""
+    return isinstance(exc, LLMError) and not isinstance(exc, LLMAPIError)
 
 
 def _incident(state: InvestigationState) -> str:
@@ -103,9 +113,16 @@ class Nodes:
 
     # ------------------------------------------------------------------ #
     def generate(self, state: InvestigationState) -> dict[str, Any]:
-        batch = self.d.llm.run(node="hypothesis_generator", system=prompts.SYSTEM, output=HypothesisBatch,
-                               prompt=prompts.generator(_incident(state), prompts.evidence_block(state.evidence),
-                                                        prompts.hypotheses_block(state.hypotheses)))
+        try:
+            batch = self.d.llm.run(node="hypothesis_generator", system=prompts.SYSTEM, output=HypothesisBatch,
+                                   prompt=prompts.generator(_incident(state), prompts.evidence_block(state.evidence),
+                                                            prompts.hypotheses_block(state.hypotheses)))
+        except Exception as exc:
+            if not _recoverable(exc):
+                raise
+            # Ends the hypothesis loop: the analyzer works with what exists.
+            return {"iteration": self.d.settings.max_iterations,
+                    "warnings": state.warnings + [_step_failed("hypothesis_generator", exc)]}
         known = {e.id for e in state.evidence}
         hypotheses = list(state.hypotheses)
         existing = {h.statement.strip().lower() for h in hypotheses}
@@ -127,11 +144,17 @@ class Nodes:
         target_ids = [h.id for h in targets]
         scoped = self.d.executor.scoped(f"investigator#{state.iteration + 1}",
                                         self.d.settings.investigator_tool_calls)
-        result = self.d.llm.run(node="investigator", system=prompts.SYSTEM, output=InvestigationRound,
-                                executor=scoped,
-                                prompt=prompts.investigator(_incident(state), prompts.evidence_block(state.evidence),
-                                                            prompts.hypotheses_block(state.hypotheses), target_ids,
-                                                            scoped.remaining))
+        try:
+            result = self.d.llm.run(
+                node="investigator", system=prompts.SYSTEM, output=InvestigationRound, executor=scoped,
+                prompt=prompts.investigator(_incident(state), prompts.evidence_block(state.evidence),
+                                            prompts.hypotheses_block(state.hypotheses), target_ids, scoped.remaining,
+                                            prompts.gaps_block(self.d.executor.data_gaps)))
+        except Exception as exc:
+            if not _recoverable(exc):
+                raise
+            return {"iteration": state.iteration + 1,
+                    "warnings": state.warnings + [_step_failed("investigator", exc)]}
         evidence, refs, warnings = add_findings(state, result.findings, self.d.executor.seen_ids,
                                                 f"investigator#{state.iteration + 1}")
         known = {e.id for e in evidence}
@@ -165,19 +188,39 @@ class Nodes:
 
     # ------------------------------------------------------------------ #
     def analyze(self, state: InvestigationState) -> dict[str, Any]:
-        analysis = self.d.llm.run(node="root_cause_analyzer", system=prompts.SYSTEM, output=RootCauseAnalysis,
-                                  prompt=prompts.analyzer(_incident(state), prompts.evidence_block(state.evidence),
-                                                          prompts.hypotheses_block(state.hypotheses)))
+        try:
+            analysis = self.d.llm.run(
+                node="root_cause_analyzer", system=prompts.SYSTEM, output=RootCauseAnalysis,
+                prompt=prompts.analyzer(_incident(state), prompts.evidence_block(state.evidence),
+                                        prompts.hypotheses_block(state.hypotheses),
+                                        prompts.gaps_block(self.d.executor.data_gaps)))
+        except Exception as exc:
+            if not _recoverable(exc):
+                raise
+            warning = _step_failed("root_cause_analyzer", exc)
+            analysis = RootCauseAnalysis(conclusion="insufficient_evidence", confidence=0.0, causal_chain=[],
+                                         evidence_ids=[], ruled_out=[], gaps=["The root cause analysis step failed."])
+            return {"analysis": analysis, "warnings": state.warnings + [warning]}
         log.info("[root_cause_analyzer] %s: %s", analysis.conclusion, analysis.summary or "-")
         return {"analysis": analysis}
 
     # ------------------------------------------------------------------ #
     def report(self, state: InvestigationState) -> dict[str, Any]:
         assert state.analysis is not None
-        draft = self.d.llm.run(node="report_generator", system=prompts.SYSTEM, output=ReportDraft,
-                               prompt=prompts.reporter(_incident(state), prompts.evidence_block(state.evidence),
-                                                       prompts.hypotheses_block(state.hypotheses),
-                                                       state.analysis.model_dump_json(indent=2)))
+        try:
+            draft = self.d.llm.run(node="report_generator", system=prompts.SYSTEM, output=ReportDraft,
+                                   prompt=prompts.reporter(_incident(state), prompts.evidence_block(state.evidence),
+                                                           prompts.hypotheses_block(state.hypotheses),
+                                                           state.analysis.model_dump_json(indent=2)))
+        except Exception as exc:
+            if not _recoverable(exc):
+                raise
+            # The conclusion stands on the analysis; only the write-up is missing.
+            state = state.model_copy(update={"warnings": state.warnings + [_step_failed("report_generator", exc)]})
+            a = state.analysis
+            draft = ReportDraft(summary=a.summary or "The report step failed; see the analysis and evidence.",
+                                confirmed_evidence_ids=a.evidence_ids, timeline=[], recommended_actions=[],
+                                unverified_notes=[])
         report = build_report(state, draft, self.d)
         return {"report": report}
 

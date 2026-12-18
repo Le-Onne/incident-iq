@@ -5,6 +5,12 @@
   ``insufficient_evidence``.
 * ``root_cause_identified`` needs confidence at the threshold and at least two
   verified pieces of evidence; otherwise it is reported as ``probable_cause``.
+* A conclusion that rests on a hypothesis the investigation refuted becomes
+  ``insufficient_evidence``.
+* ``root_cause_identified`` is also downgraded to ``probable_cause`` when another
+  hypothesis that was not ruled out is nearly as well supported, or when queries
+  found no data and all the cause's evidence comes from a single source.
+* Queries that found no data are listed among the evidence gaps.
 * Every recommended action requires human approval.
 """
 
@@ -30,6 +36,7 @@ if TYPE_CHECKING:
     from backend.app.agents.nodes import Deps
 
 MIN_EVIDENCE_FOR_IDENTIFIED = 2
+COMPETING_MARGIN = 0.15  # another live hypothesis this close in confidence means the cause is not singled out
 
 
 def build_report(state: InvestigationState, draft: ReportDraft, deps: Deps) -> InvestigationReport:
@@ -66,6 +73,26 @@ def build_report(state: InvestigationState, draft: ReportDraft, deps: Deps) -> I
                                 "below the bar")
                 conclusion = "probable_cause"
             hid = analysis.hypothesis_id if analysis.hypothesis_id in hypotheses else None
+            chosen_h = hypotheses.get(hid) if hid else None
+            if chosen_h is not None and chosen_h.status == "refuted":
+                warnings.append(f"conclusion rests on {hid}, which the investigation refuted; treated as "
+                                "insufficient evidence")
+                conclusion = "insufficient_evidence"
+            ruled = {r.hypothesis_id for r in analysis.ruled_out}
+            rivals = [h for h in state.hypotheses
+                      if h.id != hid and h.id not in ruled and h.status in ("supported", "inconclusive")
+                      and h.confidence >= max(0.5, analysis.confidence - COMPETING_MARGIN)
+                      and (h.category, h.service) != (analysis.category, analysis.service)]
+            if conclusion == "root_cause_identified" and rivals:
+                warnings.append("root_cause_identified downgraded to probable_cause: "
+                                f"{', '.join(h.id for h in rivals)} not ruled out and nearly as well supported")
+                conclusion = "probable_cause"
+            sources = {evidence[i].source for i in cause_ids}
+            if conclusion == "root_cause_identified" and deps.executor.data_gaps and len(sources) < 2:
+                warnings.append("root_cause_identified downgraded to probable_cause: some queries found no data and "
+                                "the cause rests on a single evidence source")
+                conclusion = "probable_cause"
+        if conclusion != "insufficient_evidence":
             probable_cause = ProbableCause(hypothesis_id=hid, category=analysis.category, service=analysis.service,
                                            component=analysis.component, summary=analysis.summary,
                                            confidence=analysis.confidence, causal_chain=analysis.causal_chain,
@@ -117,7 +144,8 @@ def build_report(state: InvestigationState, draft: ReportDraft, deps: Deps) -> I
     return InvestigationReport(
         incident_id=state.incident.id, title=state.incident.title, conclusion=conclusion, summary=draft.summary,
         confirmed_evidence=confirmed, probable_cause=probable_cause, unverified_hypotheses=unverified,
-        ruled_out=ruled_out, timeline=timeline, recommended_actions=actions, evidence_gaps=analysis.gaps,
+        ruled_out=ruled_out, timeline=timeline, recommended_actions=actions,
+        evidence_gaps=analysis.gaps + [f"No data: {g}" for g in deps.executor.data_gaps],
         warnings=warnings, stats=stats,
     )
 

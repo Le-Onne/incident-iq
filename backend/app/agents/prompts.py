@@ -6,7 +6,7 @@ instructions and the current state go in the user message.
 
 from __future__ import annotations
 
-from backend.app.agents.schemas import Evidence, Hypothesis, InvestigationPlan
+from backend.app.agents.schemas import ROOT_CAUSE_CATEGORIES, Evidence, Hypothesis, InvestigationPlan
 from simulator.models import IncidentReport, TelemetryWindow
 
 SYSTEM = """\
@@ -71,6 +71,17 @@ def hypotheses_block(hypotheses: list[Hypothesis]) -> str:
     return "\n".join(lines)
 
 
+CATEGORY_LINE = "Use one of these categories: " + ", ".join(ROOT_CAUSE_CATEGORIES) + "."
+
+
+def gaps_block(gaps: list[str]) -> str:
+    if not gaps:
+        return ""
+    lines = "\n".join(f"- {g}" for g in gaps[:12])
+    return ("\nDATA GAPS (queries that returned nothing): missing data is not evidence that a component is "
+            f"healthy; account for it in your confidence.\n{lines}\n")
+
+
 def plan_block(plan: InvestigationPlan | None) -> str:
     if plan is None:
         return ""
@@ -111,16 +122,17 @@ def generator(incident: str, evidence: str, hypotheses: str) -> str:
 Step: propose root-cause hypotheses (at most 4) that the evidence makes plausible, each specific enough to \
 test. Include the most plausible competing explanations, such as a coincident deploy, so they can be ruled \
 in or out. Do not repeat hypotheses that are already listed. For each, give the checks that would confirm \
-or refute it. If the existing hypotheses are all refuted, propose different ones."""
+or refute it. If the existing hypotheses are all refuted, propose different ones. {CATEGORY_LINE}"""
 
 
-def investigator(incident: str, evidence: str, hypotheses: str, targets: list[str], budget: int) -> str:
+def investigator(incident: str, evidence: str, hypotheses: str, targets: list[str], budget: int,
+                 gaps: str = "") -> str:
     return f"""{incident}
 
 {evidence}
 
 {hypotheses}
-
+{gaps}
 Step: test hypotheses {', '.join(targets)} with the tools (at most {budget} tool calls). For each, look for \
 evidence that would refute it as well as evidence that supports it. Check timing (does the cause precede the \
 symptoms?), location (do errors originate where the hypothesis says?) and mechanism.
@@ -130,17 +142,18 @@ supported (the evidence shows it is the cause), refuted (evidence contradicts it
 ids and your N# refs. Set confidence to how sure you are that it is the root cause."""
 
 
-def analyzer(incident: str, evidence: str, hypotheses: str) -> str:
+def analyzer(incident: str, evidence: str, hypotheses: str, gaps: str = "") -> str:
     return f"""{incident}
 
 {evidence}
 
 {hypotheses}
-
+{gaps}
 Step: decide the root cause. Use only the evidence above.
 - root_cause_identified: the evidence directly shows the cause, its mechanism and the timing.
 - probable_cause: the best-supported explanation, with named gaps.
-- insufficient_evidence: no hypothesis is singled out. Leave category/service/summary empty.
+- insufficient_evidence: no hypothesis is singled out, or two explanations fit equally well. Leave category/service/summary empty.
+{CATEGORY_LINE}
 Give the causal chain from trigger to symptom, cite the E# ids that support it, and list every other \
 hypothesis you rule out with the evidence that rules it out."""
 

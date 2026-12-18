@@ -13,7 +13,7 @@ import argparse
 from pathlib import Path
 
 from simulator.generator import generate
-from simulator.incidents import SCENARIOS, get_scenario
+from simulator.incidents import ALL_SCENARIOS, SCENARIOS, get_scenario
 from simulator.export import write_observability_files
 from simulator.io import write_dataset, write_expected_diagnosis
 
@@ -31,8 +31,8 @@ def main(argv: list[str] | None = None) -> int:
 
     gen = sub.add_parser("generate", help="Generate telemetry for one or all scenarios")
     which = gen.add_mutually_exclusive_group(required=True)
-    which.add_argument("--scenario", choices=sorted(SCENARIOS))
-    which.add_argument("--all", action="store_true")
+    which.add_argument("--scenario", choices=sorted(ALL_SCENARIOS))
+    which.add_argument("--all", action="store_true", help="All 36 scenarios (6 core + 30 evaluation variants)")
     gen.add_argument("--seed", type=int, default=None, help="Override the scenario's default seed")
     gen.add_argument("--out", type=Path, default=DEFAULT_DATASETS)
 
@@ -40,18 +40,19 @@ def main(argv: list[str] | None = None) -> int:
     exp.add_argument("--out", type=Path, default=DEFAULT_SCENARIOS)
 
     obs = sub.add_parser("export-observability",
-                         help="Write OpenMetrics (Prometheus backfill) and OTLP/JSON trace files for every scenario")
+                         help="Write OpenMetrics (Prometheus backfill) and OTLP/JSON trace files for the core scenarios")
     obs.add_argument("--out", type=Path, default=DEFAULT_OBSERVABILITY)
 
     args = parser.parse_args(argv)
 
     if args.command == "list":
-        for sid, cls in sorted(SCENARIOS.items()):
-            print(f"{sid:32s} {cls.incident_type:32s} seed={cls.default_seed}")
+        for sid, cls in sorted(ALL_SCENARIOS.items()):
+            case = getattr(cls, "kind", "standard")
+            print(f"{sid:32s} {cls.incident_type:32s} {case:16s} seed={cls.default_seed}")
         return 0
 
     if args.command == "generate":
-        ids = sorted(SCENARIOS) if args.all else [args.scenario]
+        ids = sorted(ALL_SCENARIOS) if args.all else [args.scenario]
         for sid in ids:
             dataset, truth = generate(get_scenario(sid), seed=args.seed)
             path = write_dataset(dataset, truth, args.out)
@@ -60,7 +61,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "export-expected":
-        for sid in sorted(SCENARIOS):
+        for sid in sorted(ALL_SCENARIOS):
             path = write_expected_diagnosis(get_scenario(sid).expected_diagnosis(), args.out)
             print(f"{sid} -> {path}")
         return 0

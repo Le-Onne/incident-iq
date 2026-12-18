@@ -1,0 +1,71 @@
+{
+  "scenario_id": "deployment_regression_004",
+  "incident_type": "deployment_regression",
+  "seed": 2301,
+  "difficulty": "hard",
+  "incident_prompt": "Checkout is failing for about a third of orders and order-service is returning HTTP 500s. Investigate the incident and identify the root cause.",
+  "root_cause": {
+    "category": "deployment_regression",
+    "service": "inventory-service",
+    "component": "inventory-service v2.4.0 reserve_stock (reservations.py:142)",
+    "summary": "The inventory-service v2.4.0 deployment at 09:45 introduced a bug in bundle SKU stock reservation: reserve_stock raises TypeError for every BNDL-* SKU and returns HTTP 500. order-service propagates the failure, so checkouts containing a bundle fail."
+  },
+  "contributing_factors": [
+    "No canary or staged rollout: v2.4.0 went to 100% of traffic at once.",
+    "Bundle SKU reservation path lacked test coverage (lookups for the same SKUs still succeed)."
+  ],
+  "required_evidence": [
+    "inventory_deploy",
+    "inventory_exception_logs",
+    "inventory_error_rate",
+    "trace_reserve_failure"
+  ],
+  "supporting_evidence": [
+    "order_downstream_errors",
+    "checkout_error_rate",
+    "downstream_traffic_drop",
+    "order_inventory_dependency"
+  ],
+  "distractors": [
+    "postgres_autovacuum",
+    "payment_deploy",
+    "queue_rebalance",
+    "recent_unrelated_deploy",
+    "background_job_errors"
+  ],
+  "incorrect_conclusions": [
+    {
+      "category": "database_server_overload",
+      "service": "postgres-primary",
+      "why_wrong": "Autovacuum ended at 09:44 and DB metrics are normal while errors continue; failing ReserveStock spans never reach the database."
+    },
+    {
+      "category": "deployment_regression",
+      "service": "payment-service",
+      "why_wrong": "payment-service error rate is flat after its 09:25 deploy; its traffic only drops because fewer orders reach it."
+    },
+    {
+      "category": "queue_backlog",
+      "service": "order-queue",
+      "why_wrong": "The rebalance spike resolved by 09:33, 12 minutes before errors began."
+    },
+    {
+      "category": "application_bug",
+      "service": "order-service",
+      "why_wrong": "order-service only propagates 500s returned by inventory-service."
+    },
+    {
+      "category": "deployment_regression",
+      "service": "order-service",
+      "why_wrong": "v3.8.3 (Refactor checkout request validation messages) is unrelated; errors do not originate in the changed code and the failure mechanism is unchanged."
+    }
+  ],
+  "recommended_actions": [
+    "Roll back inventory-service to v2.3.7 (requires human approval).",
+    "Fix the None handling in reserve_stock for bundle SKUs and add a regression test.",
+    "Introduce canary deployments with automatic error-rate checks for inventory-service.",
+    "Monitor order-service and inventory-service error rates to confirm recovery after rollback."
+  ],
+  "case_type": "misleading",
+  "expected_conclusion": "root_cause_identified"
+}

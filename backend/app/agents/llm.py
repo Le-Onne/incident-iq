@@ -36,10 +36,16 @@ class LLMRefusal(LLMError):
     pass
 
 
+class LLMAPIError(LLMError):
+    """The API call failed after the SDK's own retries (auth, rate limit, overload, network)."""
+
+
 class Usage(BaseModel):
     calls: int = 0
-    input_tokens: int = 0
+    input_tokens: int = 0  # all input, including cache reads and writes
     output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
 
 
 class LLMClient(Protocol):
@@ -89,13 +95,20 @@ class AnthropicLLM:
         if self.model in FALLBACK_MODELS:
             kwargs["betas"] = [FALLBACK_BETA]
             kwargs["fallbacks"] = "default"
-        response = self.client.beta.messages.create(**kwargs)
+        try:
+            response = self.client.beta.messages.create(**kwargs)
+        except Exception as exc:  # the SDK has already retried transient errors (429, 5xx, connection)
+            if type(exc).__module__.split(".")[0] == "anthropic":
+                raise LLMAPIError(f"{type(exc).__name__}: {exc}") from exc
+            raise
         self.usage.calls += 1
         usage = getattr(response, "usage", None)
         if usage is not None:
-            self.usage.input_tokens += (getattr(usage, "input_tokens", 0) or 0) + \
-                (getattr(usage, "cache_read_input_tokens", 0) or 0) + \
-                (getattr(usage, "cache_creation_input_tokens", 0) or 0)
+            read = getattr(usage, "cache_read_input_tokens", 0) or 0
+            write = getattr(usage, "cache_creation_input_tokens", 0) or 0
+            self.usage.input_tokens += (getattr(usage, "input_tokens", 0) or 0) + read + write
+            self.usage.cache_read_tokens += read
+            self.usage.cache_write_tokens += write
             self.usage.output_tokens += getattr(usage, "output_tokens", 0) or 0
         return response
 

@@ -1,0 +1,138 @@
+{
+  "system": "baseline",
+  "model": "rules-v1",
+  "created_at": "2026-12-18T13:16:53.288849Z",
+  "scenarios": 36,
+  "answerable": 30,
+  "inconclusive": 6,
+  "root_cause_accuracy": 0.7778,
+  "accuracy_answerable": 0.7333,
+  "correct_abstention_rate": 1.0,
+  "false_conclusion_rate": 0.2222,
+  "missed_rate": 0.0,
+  "mean_evidence_precision": 0.8722,
+  "mean_evidence_recall": 0.4694,
+  "distractor_citation_rate": 0.1667,
+  "mean_tool_calls": 4.0,
+  "tool_error_rate": 0.0,
+  "tool_calls_per_correct": 5.14,
+  "latency_mean_s": 0.02,
+  "latency_median_s": 0.02,
+  "latency_p95_s": 0.03,
+  "total_input_tokens": 0,
+  "total_output_tokens": 0,
+  "total_cost_usd": null,
+  "errors": 0,
+  "by_case_type": {
+    "inconclusive": {
+      "scenarios": 6,
+      "accuracy": 1.0,
+      "false_conclusion_rate": 0.0,
+      "missed_rate": null,
+      "evidence_precision": null,
+      "evidence_recall": null,
+      "mean_tool_calls": 4.0
+    },
+    "misleading": {
+      "scenarios": 6,
+      "accuracy": 0.0,
+      "false_conclusion_rate": 1.0,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.6111,
+      "evidence_recall": 0.2917,
+      "mean_tool_calls": 4.0
+    },
+    "missing_data": {
+      "scenarios": 6,
+      "accuracy": 0.6667,
+      "false_conclusion_rate": 0.3333,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.9167,
+      "evidence_recall": 0.4722,
+      "mean_tool_calls": 4.0
+    },
+    "multi_factor": {
+      "scenarios": 6,
+      "accuracy": 1.0,
+      "false_conclusion_rate": 0.0,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.9444,
+      "evidence_recall": 0.5278,
+      "mean_tool_calls": 4.0
+    },
+    "standard": {
+      "scenarios": 6,
+      "accuracy": 1.0,
+      "false_conclusion_rate": 0.0,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.9444,
+      "evidence_recall": 0.5278,
+      "mean_tool_calls": 4.0
+    },
+    "straightforward": {
+      "scenarios": 6,
+      "accuracy": 1.0,
+      "false_conclusion_rate": 0.0,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.9444,
+      "evidence_recall": 0.5278,
+      "mean_tool_calls": 4.0
+    }
+  },
+  "by_incident_type": {
+    "database_connection_exhaustion": {
+      "scenarios": 6,
+      "accuracy": 0.8333,
+      "false_conclusion_rate": 0.1667,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.6,
+      "evidence_recall": 0.45,
+      "mean_tool_calls": 4.0
+    },
+    "deployment_regression": {
+      "scenarios": 6,
+      "accuracy": 0.6667,
+      "false_conclusion_rate": 0.3333,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.9333,
+      "evidence_recall": 0.65,
+      "mean_tool_calls": 4.0
+    },
+    "downstream_dependency_latency": {
+      "scenarios": 6,
+      "accuracy": 0.8333,
+      "false_conclusion_rate": 0.1667,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.9333,
+      "evidence_recall": 0.9333,
+      "mean_tool_calls": 4.0
+    },
+    "network_failure": {
+      "scenarios": 6,
+      "accuracy": 0.8333,
+      "false_conclusion_rate": 0.1667,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.9333,
+      "evidence_recall": 0.5667,
+      "mean_tool_calls": 4.0
+    },
+    "queue_backlog": {
+      "scenarios": 6,
+      "accuracy": 0.6667,
+      "false_conclusion_rate": 0.3333,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.9,
+      "evidence_recall": 0.0,
+      "mean_tool_calls": 4.0
+    },
+    "resource_exhaustion": {
+      "scenarios": 6,
+      "accuracy": 0.8333,
+      "false_conclusion_rate": 0.1667,
+      "missed_rate": 0.0,
+      "evidence_precision": 0.9333,
+      "evidence_recall": 0.2167,
+      "mean_tool_calls": 4.0
+    }
+  }
+}

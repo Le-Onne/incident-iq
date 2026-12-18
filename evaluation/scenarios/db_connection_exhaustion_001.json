@@ -59,5 +59,7 @@
     "Give batch workloads a dedicated, capped connection pool separate from the request path.",
     "Alert on payments-pool utilisation and connection wait time.",
     "Monitor payment-service error rate and pool wait time to confirm recovery."
-  ]
+  ],
+  "case_type": "standard",
+  "expected_conclusion": "root_cause_identified"
 }
