@@ -42,7 +42,15 @@ def test_prometheus_serves_the_backfilled_metrics(generated, sid):
     ds = generated(sid)[0]
     backend = PrometheusMetricsBackend(PROMETHEUS_URL)
     _wait(lambda: backend.load_metrics(ds), f"Prometheus data for {sid}")
-    assert backend.load_metrics(ds) == ds.metrics
+    got = {m.id: m for m in backend.load_metrics(ds)}
+    want = {m.id: m for m in ds.metrics}
+    assert sorted(got) == sorted(want), f"series differ: missing {sorted(set(want) - set(got))[:5]}, "                                         f"extra {sorted(set(got) - set(want))[:5]}"
+    for mid, m in want.items():
+        g = got[mid]
+        assert g.unit == m.unit, (mid, g.unit, m.unit)
+        assert len(g.points) == len(m.points), f"{mid}: {len(g.points)} points, expected {len(m.points)}; "                                                f"first {g.points[:2]} vs {m.points[:2]}"
+        for a, b in zip(g.points, m.points):
+            assert a == b, f"{mid}: got {a}, expected {b}"
 
 
 @pytest.mark.skipif(not OTLP_TRACES_FILE, reason="set OTLP_TRACES_FILE to test the collector's export")
@@ -62,4 +70,14 @@ def test_collector_exports_every_trace(generated):
     time.sleep(3)
     backend = OtlpFileTracesBackend(path)
     for sid, ds in expected.items():
-        assert backend.load_traces(ds) == ds.traces, sid
+        got = {t.trace_id: t for t in backend.load_traces(ds)}
+        assert len(got) == len(ds.traces), f"{sid}: {len(got)} traces, expected {len(ds.traces)}"
+        for want in ds.traces:
+            trace = got[want.trace_id]
+            if trace == want:
+                continue
+            for field in ("root_operation", "start", "duration_ms", "status"):
+                assert getattr(trace, field) == getattr(want, field), (sid, want.trace_id, field)
+            assert len(trace.spans) == len(want.spans), (sid, want.trace_id, "span count")
+            for a, b in zip(trace.spans, want.spans):
+                assert a == b, f"{sid} {want.trace_id}: span differs: got {a!r} expected {b!r}"

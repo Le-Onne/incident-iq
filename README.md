@@ -16,7 +16,7 @@ any recommended action needs human approval.
 | 2 | Investigation tools (`search_logs`, `get_metrics`, `get_traces`, `get_deployments`, `get_service_dependencies`, `get_incident_history`) and PostgreSQL incident store | done |
 | 3 | LangGraph investigation engine (Planner → Evidence Collector → Hypothesis Generator → Investigator → Root Cause Analyzer → Report Generator) | done |
 | 4 | Observability: Prometheus, OpenTelemetry Collector, Docker Compose; `correlate_signals`; four more incident types | **in progress** (this PR) |
-| 5 | React dashboard | planned |
+| 5 | FastAPI service with live progress (Server-Sent Events), React dashboard, demo mode without an API key | **in progress** (this PR) |
 | 6 | Evaluation: 30-40 scenarios, root-cause accuracy, evidence precision/recall, false conclusion rate, tool efficiency, latency, vs. a rule-based baseline | planned |
 
 No evaluation results are reported yet. Numbers will only appear here once they come from real runs.
@@ -159,6 +159,44 @@ python -m backend.app.agents investigate --scenario network_failure_001 --metric
   Docker nothing changes: the default `file` backends read the generated dataset, and the unit tests use them.
   CI's `integration` job starts the real stack and compares it with the file backends.
 
+## Dashboard
+
+A FastAPI service ([`backend/app/api/`](backend/app/api/)) runs investigations in the background and streams
+their progress; a React dashboard ([`frontend/`](frontend/)) shows it.
+
+```bash
+cd frontend && npm install && npm run build && cd ..   # once, and after frontend changes (Node 22.22+)
+python -m backend.app.api                              # then open http://localhost:8000
+```
+
+- **Incidents**: active and investigated incidents, plus the past postmortems on record.
+- **Report incident**: pick a simulated outage and start an investigation.
+- **Incident page**: the six engine steps, a live feed of every step, tool call, piece of evidence and
+  hypothesis verdict, metric charts, a "what changed first" timeline, then tabs for evidence, hypotheses
+  (supported / refuted / inconclusive with confidence), the final report and every tool call.
+  Recommended actions are marked as needing human approval; nothing is executed.
+
+**Demo mode.** Without `ANTHROPIC_API_KEY` the server runs in demo mode: a scripted investigator walks the
+same LangGraph workflow and makes real tool calls, so the evidence cites real record ids, but its hypotheses
+and conclusion come from the scenario's answer key. Every demo run is labelled as such, and demo runs must
+never be used to measure the agent. With a key set (or `--mode live`) investigations call Claude.
+
+| Endpoint | |
+| --- | --- |
+| `GET /api/health` | mode, model, telemetry backends |
+| `GET /api/scenarios` | incidents that can be opened |
+| `GET/POST /api/incidents` | list incidents / open one (and start investigating) |
+| `GET /api/incidents/{id}` | one incident |
+| `GET /api/incidents/{id}/metrics`, `/signals` | chart series, cross-service timeline |
+| `POST /api/incidents/{id}/investigations` | re-run an investigation |
+| `GET /api/investigations/{id}` | progress, plan, evidence, hypotheses, report, tool calls |
+| `GET /api/investigations/{id}/events` | live progress as Server-Sent Events (`?after=<seq>` to resume) |
+| `GET /api/incident-history` | past postmortems |
+
+Interactive API docs are at `/docs`. Options: `--port`, `--mode auto|demo|live`, `--demo-delay` (seconds per
+demo step), `--no-preload`. For frontend work, `npm run dev` in `frontend/` serves on :5173 and forwards
+`/api` to :8000; `npm test` runs the dashboard tests.
+
 ## Quick start
 
 ```bash
@@ -183,8 +221,8 @@ backend/app/
   database/           SQLAlchemy tables, repository and loader CLI, Phase 2
   services/           telemetry store and Prometheus / OTLP backends, Phase 2 and 4
   agents/             LangGraph investigation engine and CLI, Phase 3
-  api/                FastAPI, later phase
-frontend/             React dashboard, Phase 5
+  api/                FastAPI service for the dashboard, Phase 5
+frontend/             React dashboard (Vite + TypeScript), Phase 5
 simulator/
   models.py           Pydantic models for telemetry and ground truth
   generator.py        deterministic baseline generation + scenario injection
