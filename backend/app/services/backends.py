@@ -155,8 +155,12 @@ def _attr_value(value: dict[str, Any]) -> Any:
     return None
 
 
+# Added by the collector's file receiver, not by the application.
+_RECEIVER_ATTRIBUTES = {"log.file.name", "log.file.path"}
+
+
 def _attrs(items: Iterable[dict[str, Any]] | None) -> dict[str, Any]:
-    return {a["key"]: _attr_value(a.get("value", {})) for a in items or []}
+    return {a["key"]: _attr_value(a.get("value", {})) for a in items or [] if a["key"] not in _RECEIVER_ATTRIBUTES}
 
 
 def _from_nanos(value: str | int) -> datetime:

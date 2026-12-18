@@ -6,6 +6,8 @@ receivers:
   otlpjsonfile:
     include: ["/import/*.jsonl"]
     start_at: beginning
+    # Otherwise the receiver tags every span with log.file.name.
+    include_file_name: false
   otlp:
     protocols:
       grpc:

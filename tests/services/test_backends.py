@@ -85,6 +85,7 @@ def test_otlp_parser_accepts_collector_encodings(generated):
         else:
             s["status"] = {}
         s["traceId"] = s["traceId"].upper()
+        s["attributes"].append({"key": "log.file.name", "value": {"stringValue": "x.jsonl"}})
         regrouped.append({"resource": services[s["spanId"]], "scopeSpans": [{"spans": [s]}]})
     line = json.dumps({"resourceSpans": regrouped})
     [trace] = parse_otlp_lines([line], ds.scenario_id)
