@@ -25,6 +25,8 @@ Then open http://localhost:8000. If you changed the frontend, build it first wit
 
 ## Incidents page (home)
 
+![Incidents page](images/incidents.png)
+
 The four numbers at the top:
 
 | Number | Meaning |

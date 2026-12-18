@@ -8,6 +8,63 @@ investigation, gathers evidence with tools, forms and tests hypotheses, and writ
 **confirmed evidence**, **probable cause** and **unverified hypotheses** apart. It never remediates on its own;
 any recommended action needs human approval.
 
+![Incident overview: the finding, the affected service's graphs, what changed first and the live investigation feed](docs/images/incident-overview.png)
+
+| Report | Hypotheses | Tool calls |
+| --- | --- | --- |
+| ![Report tab](docs/images/incident-report.png) | ![Hypotheses tab](docs/images/incident-hypotheses.png) | ![Tool calls tab](docs/images/incident-tools.png) |
+
+*Screenshots from a real investigation by Claude of a simulated outage. New to the dashboard? See the
+[dashboard guide](docs/dashboard-guide.md).*
+
+## Try it in five minutes
+
+```powershell
+python -m venv .venv; .venv\Scripts\activate          # macOS/Linux: source .venv/bin/activate
+pip install -r requirements-dev.txt
+cd frontend; npm install; npm run build; cd ..
+python -m backend.app.api                              # open http://localhost:8000
+```
+
+That runs in **demo mode**: free, no API key, the tools run for real but the reasoning is scripted. To have
+Claude investigate, copy `.env.example` to `.env` and set:
+
+```
+ANTHROPIC_API_KEY=<your key>
+ANTHROPIC_MODEL=claude-haiku-5-5   # the cheap model; the default claude-opus-5-5 is more careful
+MAX_COST_USD=0.50                  # stop any single investigation that would cost more
+```
+
+Restart the server and click **Report incident**. With Haiku an investigation took 2-6 minutes and cost
+$0.03-0.07 (estimated from token counts) in our runs. Set a monthly limit in the Claude Console as well.
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph Data["Simulated platform (simulator/)"]
+        L[Logs] ~~~ M[Metrics] ~~~ T[Traces] ~~~ D[Deploys] ~~~ H[Past incidents]
+    end
+    subgraph Tools["Investigation tools (backend/app/tools)"]
+        SL[search_logs] ~~~ GM[get_metrics] ~~~ GT[get_traces] ~~~ GD[get_deployments] ~~~ CS[correlate_signals]
+    end
+    subgraph Agent["LangGraph agent (backend/app/agents)"]
+        direction TB
+        P[Plan] --> C[Collect evidence] --> G[Hypotheses] --> I[Investigate]
+        I -- "next round" --> G
+        I --> R[Root cause] --> W[Report]
+    end
+    Data --> Tools
+    Agent -- "tool calls" --> Tools
+    Agent <-- "structured answers" --> Claude[(Claude API)]
+    W --> Guard{{"Guardrails: every cited id must exist; confidence capped by evidence"}}
+    Guard --> API[FastAPI + live events] --> UI[React dashboard]
+    W --> Eval[Evaluation vs answer keys]
+```
+
+The model decides what to look at and what it means; the code checks that every record it cites was really
+returned by a tool, downgrades conclusions the evidence doesn't support, and never runs a fix.
+
 ## Status
 
 | Phase | Scope | Status |
@@ -21,17 +78,42 @@ any recommended action needs human approval.
 
 ### Evaluation results
 
-36 scenarios, 6 per incident type, including misleading, missing-data and inconclusive cases (details and
-limitations in [`evaluation/README.md`](evaluation/README.md)).
+The benchmark has 36 scenarios, 6 per incident type, including misleading, missing-data and inconclusive
+cases. Details and limitations are in [`evaluation/README.md`](evaluation/README.md).
 
-| System | Root-cause accuracy | False conclusions | Evidence precision | Evidence recall | Tool calls | Latency (median) |
-| --- | --- | --- | --- | --- | --- | --- |
-| Rule-based baseline ([report](evaluation/results/baseline/report.md)) | 78% | 22% | 87% | 47% | 4.0 | 0.02s |
-| Claude agent | pending | pending | pending | pending | pending | pending |
+**Claude Haiku vs. the rule-based baseline, on the same 15-scenario sample.** Haiku was run on 15 of the 36
+(2-3 per incident type, every case type) to keep the whole run under $1. Both systems are scored on exactly
+those 15.
 
-The agent row is pending: it needs a run with a Claude API key (`python -m evaluation run --system agent`,
-roughly $1-3 per scenario, an estimate). The baseline gets every misleading case wrong: it blames the loudest
-errors, which come from an unrelated background job.
+| | Rule-based baseline | Agent, `claude-haiku-5-5` |
+| --- | --- | --- |
+| Root-cause accuracy (all 15) | 80% | 73% |
+| Accuracy when there is a cause to find (12) | 75% | **83%** |
+| Misleading cases (3) | 0% | **100%** |
+| Says "not enough evidence" when it should (3) | **100%** | 33% |
+| False conclusions | **20%** | 27% |
+| Evidence recall (required signals cited) | 46% | **100%** |
+| Evidence precision | **81%** | 77% |
+| Tool calls per investigation | 4 | 32 |
+| Median time per investigation | 0.02 s | 259 s |
+| Estimated cost | free | $0.74 for 15 |
+
+Reports: [agent](evaluation/results/agent-haiku-sample/report.md),
+[baseline on the same sample](evaluation/results/baseline-sample/report.md),
+[baseline on all 36](evaluation/results/baseline/report.md) (78% accuracy, 22% false conclusions).
+
+What this shows, honestly:
+
+- **Haiku sees through red herrings; the rules don't.** In the misleading cases an unrelated job logs more
+  errors than the real fault. The baseline blames it every time. Haiku found the real cause in all three and
+  cited all the required evidence in every case it answered.
+- **Haiku overclaims when the data is thin.** In two of the three cases where the evidence was deliberately
+  removed, it still named a cause (marked "probable", at 35% and 45% confidence) instead of saying it couldn't
+  tell. That is the main weakness to fix next, and the stronger `claude-opus-5-5` model has not been measured.
+- **Two of Haiku's four wrong answers describe the right mechanism with the wrong label.** For example, it
+  explained the exhausted connection pool correctly but filed it under "configuration error". The scoring is
+  strict on the category, so these count as wrong.
+- **15 cases is a small sample:** one case moves the accuracy by about 7 points, and each case was run once.
 
 ## Simulated platform
 
@@ -230,6 +312,23 @@ python -m backend.app.database load --all
 
 python -m pytest                                   # PostgreSQL tests also run if TEST_DATABASE_URL is set
 ```
+
+## Taking it to production
+
+This project runs on simulated data on purpose. Connecting it to a real system would mostly mean swapping the
+data behind the tools; the agent, guardrails and dashboard would stay the same.
+
+- **Incidents open themselves.** A Prometheus Alertmanager webhook (for example `error_rate > 5% for 5m`)
+  would call `POST /api/incidents` with the alert's service, time and labels, so an investigation starts
+  before anyone is paged, and its report is waiting for the on-call engineer.
+- **Tools read real telemetry.** The tools already sit behind backends: `get_metrics` can query Prometheus
+  (Phase 4), `get_traces` can read OpenTelemetry Collector exports, and `search_logs` would point at Loki or
+  Elasticsearch. Deploy history would come from the CI/CD system and past incidents from the postmortem archive.
+- **Humans stay in charge.** Recommended actions remain suggestions that need approval; the agent has read-only
+  access.
+- **What would still be needed:** authentication, access control and audit logs, redaction of secrets in logs
+  before they reach the model, rate and cost limits per team, and an evaluation set built from the
+  organisation's own past incidents, since synthetic scenarios are easier than real outages.
 
 ## Repository layout
 

@@ -60,14 +60,24 @@ confidence 0.5.
 
 Results of the real run are in [`results/baseline/report.md`](results/baseline/report.md).
 
+## Results so far
+
+| Folder | What it is |
+| --- | --- |
+| `results/baseline/` | the rule-based baseline on all 36 scenarios |
+| `results/agent-haiku-sample/` | the agent with `claude-haiku-5-5` on a 15-scenario sample (2-3 per incident type, every case type), kept under $1. Two runs merged with `python -m evaluation combine` |
+| `results/baseline-sample/` | the baseline on the same 15, for a like-for-like comparison |
+
+The agent with the default `claude-opus-5-5` has not been run yet. The main README summarises the comparison.
+
 ## The agent
 
 `--system agent` runs the full LangGraph investigation (Phase 3) against each scenario with the real tools.
 Demo mode (Phase 5) reads the answer keys, so the runner refuses any model whose name starts with `demo`.
 
 It needs `ANTHROPIC_API_KEY` in `.env` (or `ant auth login`). Each investigation makes several Claude calls with
-tool use. **Rough cost, an estimate and not measured yet: about $1-3 per scenario with the default model, so
-roughly $40-100 for all 36.** Start with `--limit 3`; the run prints the estimated cost of each case, and
+tool use. **Measured with `claude-haiku-5-5`: $0.03-0.07 per scenario (estimated from tokens), so all 36 would be roughly $2.20
+(extrapolated, not run).** The default `claude-opus-5-5` costs about 40 times more per token and has not been measured. Start with `--limit 3`; the run prints the estimated cost of each case, and
 `--budget-usd` stops a run once the estimate passes the budget. `MAX_COST_USD` in `.env` also caps each
 investigation. For a cheap run set `ANTHROPIC_MODEL=claude-haiku-5-5` (list price $0.10 / $0.50 per million
 tokens, about 40 times cheaper than Opus); results are saved per system, so publish a Haiku run under its own
@@ -88,3 +98,6 @@ name with `--out evaluation/results/agent-haiku`.
   [`categories.py`](categories.py)) and service match the answer key. A correct but differently worded cause
   can be scored as wrong; check `cases.jsonl` when a result looks off.
 - **Cost is estimated** from token counts and list prices, not read from billing.
+- **The agent result is a sample.** Haiku was run on 15 of the 36 scenarios, once each. Two of its wrong
+  answers named the right mechanism under a different category, which strict category matching scores as
+  wrong.

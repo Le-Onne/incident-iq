@@ -27,6 +27,7 @@ from evaluation.runner import (
     AgentSystem,
     BaselineSystem,
     EvaluationError,
+    combine,
     default_out_dir,
     run,
     select,
@@ -81,6 +82,10 @@ def main(argv: list[str] | None = None) -> int:
                    help="Agent only: stop starting new scenarios once the estimated spend reaches this")
     r.add_argument("--out", type=Path, help="Output folder (default: see above)")
 
+    m = sub.add_parser("combine", help="Merge partial runs of one system into a single scored result")
+    m.add_argument("runs", nargs="+", type=Path, help="run folders (each has cases.jsonl)")
+    m.add_argument("--out", type=Path, required=True)
+    m.add_argument("--note", default=None, help="shown at the top of the report, e.g. why it is a subset")
     c = sub.add_parser("compare", help="Print the latest baseline and agent results side by side")
     c.add_argument("--results", type=Path, default=RESULTS_DIR)
     args = parser.parse_args(argv)
@@ -90,6 +95,14 @@ def main(argv: list[str] | None = None) -> int:
             e = get_scenario(sid).expected_diagnosis()
             print(f"{sid:32s} {e.case_type:16s} {e.difficulty:7s} expected: "
                   f"{'insufficient evidence' if e.expected_conclusion != 'root_cause_identified' else e.root_cause.category + ' @ ' + e.root_cause.service}")
+        return 0
+    if args.command == "combine":
+        try:
+            result = combine(args.runs, args.out, args.note)
+        except EvaluationError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        print(f"{len(result.scores)} scenarios -> {result.out_dir}")
         return 0
     if args.command == "compare":
         print(_compare(args.results))

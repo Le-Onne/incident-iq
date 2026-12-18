@@ -126,3 +126,13 @@ def test_cli_list_and_compare(capsys):
     assert main(["compare"]) == 0
     table = capsys.readouterr().out
     assert "baseline (rules-v1)" in table and "pending" in table or "agent (" in table
+
+
+def test_combine_merges_runs_and_rescores(tmp_path):
+    a = run(BaselineSystem(), ["db_connection_exhaustion_001"], tmp_path / "a", progress=quiet)
+    run(BaselineSystem(), ["network_failure_004"], tmp_path / "b", progress=quiet)
+    from evaluation.runner import combine
+    merged = combine([tmp_path / "a", tmp_path / "b"], tmp_path / "m", note="sample of 2")
+    assert [s.scenario_id for s in merged.scores] == ["db_connection_exhaustion_001", "network_failure_004"]
+    assert merged.scores[0].correct == a.scores[0].correct and merged.summary.scenarios == 2
+    assert "sample of 2" in (tmp_path / "m" / "report.md").read_text()

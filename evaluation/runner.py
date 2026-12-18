@@ -220,7 +220,7 @@ def render_markdown(summary: Summary, scores: list[CaseScore], stopped: str | No
            f"Run {s.created_at:%Y-%m-%d %H:%M} UTC on {s.scenarios} scenarios "
            f"({s.answerable} answerable, {s.inconclusive} inconclusive).", ""]
     if stopped:
-        out += [f"**Partial run:** {stopped}.", ""]
+        out += [f"**Partial run:** {stopped.rstrip('.')}.", ""]
     out += [
         "| Metric | Value |", "| --- | --- |",
         f"| Root-cause accuracy | {_pct(s.root_cause_accuracy)} |",
@@ -266,3 +266,40 @@ def default_out_dir(system: str, partial: bool) -> Path:
     if not partial:
         return RESULTS_DIR / system
     return RESULTS_DIR / "runs" / f"{system}-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
+
+
+def combine(run_dirs: list[Path], out_dir: Path, note: str | None = None) -> RunResult:
+    """Merge several partial runs of the same system into one result, re-scoring each saved diagnosis.
+
+    Nothing is re-run: the diagnoses are the ones the runs recorded. A scenario that appears in more than one
+    run keeps its latest diagnosis.
+    """
+    by_id: dict[str, Diagnosis] = {}
+    for d in run_dirs:
+        for line in (d / "cases.jsonl").read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                diagnosis = Diagnosis.model_validate(json.loads(line)["diagnosis"])
+                by_id[diagnosis.scenario_id] = diagnosis
+    if not by_id:
+        raise EvaluationError("no cases found in the given runs")
+    systems = {(d.system, d.model) for d in by_id.values()}
+    if len(systems) != 1:
+        raise EvaluationError(f"runs mix systems or models: {sorted(systems)}")
+    diagnoses = [by_id[sid] for sid in sorted(by_id)]
+    scores = []
+    for d in diagnoses:
+        case = load_case(d.scenario_id)
+        scores.append(score_case(d, case.expected, case.truth))
+    system, model = systems.pop()
+    summary = summarise(system, model, scores).model_copy(update={
+        "total_input_tokens": sum(d.input_tokens for d in diagnoses),
+        "total_output_tokens": sum(d.output_tokens for d in diagnoses),
+    })
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / "cases.jsonl").open("w", encoding="utf-8") as f:
+        for d, sc in zip(diagnoses, scores):
+            f.write(json.dumps({"diagnosis": d.model_dump(mode="json"), "score": sc.model_dump(mode="json")}) + "\n")
+    (out_dir / "summary.json").write_text(summary.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    (out_dir / "report.md").write_text(render_markdown(summary, scores, note), encoding="utf-8")
+    return RunResult(diagnoses, scores, summary, out_dir, note)
+

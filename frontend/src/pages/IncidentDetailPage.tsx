@@ -23,13 +23,18 @@ import { duration, pct, STEP_LABELS, STEPS, utcDateTime, utcTime, words } from "
 
 type Tab = "overview" | "evidence" | "hypotheses" | "report" | "tools";
 
-export function IncidentDetailPage({ incidentId, health }: { incidentId: string; health: Health | null }) {
+const TABS: Tab[] = ["overview", "evidence", "hypotheses", "report", "tools"];
+
+export function IncidentDetailPage({ incidentId, health, initialTab }: {
+  incidentId: string; health: Health | null; initialTab?: string;
+}) {
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
   const [run, setRun] = useState<Investigation | null>(null);
   const [events, setEvents] = useState<ApiEvent[]>([]);
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
   const [signals, setSignals] = useState<SignalsResponse | null>(null);
-  const [tab, setTab] = useState<Tab>("overview");
+  // #/incidents/<id>/<tab> opens a tab directly, so a tab can be linked to
+  const [tab, setTab] = useState<Tab>(TABS.includes(initialTab as Tab) ? (initialTab as Tab) : "overview");
   const [error, setError] = useState<string | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [, tick] = useState(0);
