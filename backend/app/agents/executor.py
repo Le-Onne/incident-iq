@@ -7,6 +7,7 @@ later check that the evidence the model cites really came from the data.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 from backend.app.agents.schemas import ToolCallRecord
@@ -42,11 +43,18 @@ def _summarise(data: dict[str, Any]) -> str:
 class ToolExecutor:
     """Shared across the whole investigation: one global budget, one call log."""
 
-    def __init__(self, tools: dict[str, BaseTool], max_calls: int):
+    def __init__(self, tools: dict[str, BaseTool], max_calls: int,
+                 on_call: Callable[[ToolCallRecord], None] | None = None):
         self.tools = tools
         self.max_calls = max_calls
         self.calls: list[ToolCallRecord] = []
         self.seen_ids: set[str] = set()
+        self.on_call = on_call  # e.g. to stream progress to a dashboard
+
+    def _record(self, record: ToolCallRecord) -> None:
+        self.calls.append(record)
+        if self.on_call is not None:
+            self.on_call(record)
 
     @property
     def used(self) -> int:
@@ -65,17 +73,16 @@ class ToolExecutor:
     def _run(self, node: str, name: str, arguments: dict[str, Any]) -> tuple[str, bool]:
         tool = self.tools.get(name)
         if tool is None:
-            record = ToolCallRecord(node=node, tool=name, arguments=arguments, ok=False,
-                                    error=f"unknown tool {name!r}")
-            self.calls.append(record)
+            self._record(ToolCallRecord(node=node, tool=name, arguments=arguments, ok=False,
+                                        error=f"unknown tool {name!r}"))
             return f"Error: unknown tool {name!r}. Available: {', '.join(self.tools)}", True
         result = tool.invoke(arguments)
         if not result.ok:
-            self.calls.append(ToolCallRecord(node=node, tool=name, arguments=arguments, ok=False, error=result.error))
+            self._record(ToolCallRecord(node=node, tool=name, arguments=arguments, ok=False, error=result.error))
             return f"Error: {result.error}", True
         _collect_ids(result.data, self.seen_ids)
-        self.calls.append(ToolCallRecord(node=node, tool=name, arguments=arguments, ok=True,
-                                         summary=_summarise(result.data or {})))
+        self._record(ToolCallRecord(node=node, tool=name, arguments=arguments, ok=True,
+                                    summary=_summarise(result.data or {})))
         text = json.dumps(result.data, separators=(",", ":"), default=str)
         if len(text) > MAX_RESULT_CHARS:
             text = (text[:MAX_RESULT_CHARS] + f"... [truncated {len(text) - MAX_RESULT_CHARS} chars; "

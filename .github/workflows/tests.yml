@@ -32,6 +32,23 @@ jobs:
       - run: pip install -r requirements-dev.txt
       - run: python -m pytest -q
 
+  dashboard:
+    # The React dashboard: type check, unit tests and a production build.
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
   integration:
     # The real observability stack: Prometheus (backfilled), the OpenTelemetry Collector and PostgreSQL,
     # checked against the file-based backends.
