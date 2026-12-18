@@ -157,6 +157,26 @@ class IncidentReport(_Model):
     symptoms: list[str]
 
 
+class PastIncident(_Model):
+    """A resolved incident from the platform's history (a short postmortem record).
+
+    Agent-visible: history is something a real on-call engineer can look up. It
+    deliberately contains look-alikes of both true and false hypotheses.
+    """
+
+    id: str
+    title: str
+    severity: Severity
+    service: str = Field(description="Service where the root cause was found")
+    related_services: list[str] = Field(default_factory=list)
+    started_at: datetime
+    resolved_at: datetime
+    root_cause_category: str
+    root_cause_summary: str
+    resolution: str
+    tags: list[str] = Field(default_factory=list)
+
+
 class TelemetryWindow(_Model):
     start: datetime
     end: datetime
