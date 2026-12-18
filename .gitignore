@@ -233,3 +233,7 @@ incidentiq.db
 
 # Investigation run outputs (python -m backend.app.agents investigate)
 evaluation/results/runs/
+
+# Observability stack inputs/outputs (python -m simulator export-observability; docker compose)
+infrastructure/data/*
+!infrastructure/data/README.md

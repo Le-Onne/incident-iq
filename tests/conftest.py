@@ -2,9 +2,9 @@ import os
 
 import pytest
 
-from simulator import generate, get_scenario
+from simulator import SCENARIOS, generate, get_scenario
 
-SCENARIO_IDS = ["db_connection_exhaustion_001", "deployment_regression_001"]
+SCENARIO_IDS = sorted(SCENARIOS)
 
 
 @pytest.fixture(scope="session")

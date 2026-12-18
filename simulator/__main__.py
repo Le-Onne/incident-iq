@@ -4,6 +4,7 @@
     python -m simulator generate --scenario db_connection_exhaustion_001 [--seed 7] [--out evaluation/datasets]
     python -m simulator generate --all
     python -m simulator export-expected [--out evaluation/scenarios]
+    python -m simulator export-observability [--out infrastructure/data]
 """
 
 from __future__ import annotations
@@ -13,11 +14,13 @@ from pathlib import Path
 
 from simulator.generator import generate
 from simulator.incidents import SCENARIOS, get_scenario
+from simulator.export import write_observability_files
 from simulator.io import write_dataset, write_expected_diagnosis
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATASETS = REPO_ROOT / "evaluation" / "datasets"
 DEFAULT_SCENARIOS = REPO_ROOT / "evaluation" / "scenarios"
+DEFAULT_OBSERVABILITY = REPO_ROOT / "infrastructure" / "data"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,6 +38,10 @@ def main(argv: list[str] | None = None) -> int:
 
     exp = sub.add_parser("export-expected", help="Write expected-diagnosis files")
     exp.add_argument("--out", type=Path, default=DEFAULT_SCENARIOS)
+
+    obs = sub.add_parser("export-observability",
+                         help="Write OpenMetrics (Prometheus backfill) and OTLP/JSON trace files for every scenario")
+    obs.add_argument("--out", type=Path, default=DEFAULT_OBSERVABILITY)
 
     args = parser.parse_args(argv)
 
@@ -56,6 +63,11 @@ def main(argv: list[str] | None = None) -> int:
         for sid in sorted(SCENARIOS):
             path = write_expected_diagnosis(get_scenario(sid).expected_diagnosis(), args.out)
             print(f"{sid} -> {path}")
+        return 0
+    if args.command == "export-observability":
+        datasets = [generate(get_scenario(sid))[0] for sid in sorted(SCENARIOS)]
+        for name, path in write_observability_files(datasets, args.out).items():
+            print(f"{name} -> {path}")
         return 0
     return 1
 

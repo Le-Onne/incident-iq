@@ -1,0 +1,57 @@
+{
+  "scenario_id": "network_failure_001",
+  "incident_type": "network_failure",
+  "seed": 6001,
+  "difficulty": "hard",
+  "incident_prompt": "About a quarter of checkouts fail with HTTP 502 from order-service. payment-service was deployed shortly before. Investigate the incident and identify the root cause.",
+  "root_cause": {
+    "category": "network_failure",
+    "service": "order-service",
+    "component": "network path from us-east-1b (order-service zone-b pods) to payment-service",
+    "summary": "Packet loss in availability zone us-east-1b from 02:46 makes TCP connects from the order-service pods in that zone to payment-service time out (1000ms, one retry). Requests from zone-b pods fail with 502 or are ~1-2s slower; zone-a pods are fine. payment-service never receives the failing requests and is healthy, so its 02:34 deploy is not the cause."
+  },
+  "contributing_factors": [
+    "order-service does not avoid unhealthy zones (no zone-aware load balancing or outlier ejection).",
+    "No network-level alert on TCP retransmission rate per zone."
+  ],
+  "required_evidence": [
+    "connect_timeout_logs",
+    "trace_connect_timeout",
+    "zone_b_retransmits"
+  ],
+  "supporting_evidence": [
+    "payment_traffic_drop_healthy",
+    "order_payment_dependency",
+    "order_errors_latency",
+    "checkout_502_logs"
+  ],
+  "distractors": [
+    "payment_deploy",
+    "payment_config_warning",
+    "gateway_cert_reload",
+    "inventory_sku_404s"
+  ],
+  "incorrect_conclusions": [
+    {
+      "category": "deployment_regression",
+      "service": "payment-service",
+      "why_wrong": "payment-service error rate and latency are flat after the deploy; the failing requests never reach it."
+    },
+    {
+      "category": "certificate_error",
+      "service": "api-gateway",
+      "why_wrong": "The reload dropped no connections and failures are between order-service and payment-service."
+    },
+    {
+      "category": "application_bug",
+      "service": "order-service",
+      "why_wrong": "Failures are limited to zone-b pods and are TCP connect timeouts, not a code path; zone-a pods run the same version without errors."
+    }
+  ],
+  "recommended_actions": [
+    "Drain or cordon order-service pods in us-east-1b and shift traffic to us-east-1a (requires human approval).",
+    "Escalate the us-east-1b packet loss to the network/cloud provider team.",
+    "Add zone-aware routing and outlier ejection for order-service -> payment-service calls.",
+    "Do not roll back payment-service: it is healthy."
+  ]
+}

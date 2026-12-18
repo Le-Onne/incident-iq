@@ -24,6 +24,7 @@ conclusion. Check whether it lines up with where the errors originate.
 - Look for evidence that would refute a hypothesis, not only evidence that fits it. Note what is normal: \
 healthy components and flat traffic rule things out.
 - Past incidents suggest hypotheses. They are never evidence about this incident.
+- Find out what changed first. correlate_signals gives one cross-service timeline; the earliest anomaly in a chain is usually nearer the cause than the loudest symptom, and a suspect that starts after the symptoms, or recovers before them, is probably not the cause.
 - Prefer a few targeted queries (service, time range, filters) over broad ones.
 - If the evidence does not single out a cause, say so. "Insufficient evidence" is an acceptable answer; a \
 confident wrong answer is not.

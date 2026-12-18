@@ -25,6 +25,13 @@ from backend.app.agents.graph import run_investigation
 from backend.app.agents.llm import AnthropicLLM, LLMClient, LLMError
 from backend.app.agents.report import render_markdown
 from backend.app.database import IncidentRepository, init_schema, make_engine, session_factory
+from backend.app.services.backends import (
+    METRICS_BACKENDS,
+    TRACES_BACKENDS,
+    BackendError,
+    metrics_backend,
+    traces_backend,
+)
 from backend.app.services.telemetry import TelemetryStore
 from simulator import SCENARIOS, generate, get_scenario
 from simulator.io import load_incident_history
@@ -76,6 +83,13 @@ def main(argv: list[str] | None = None) -> int:
     inv.add_argument("--out", type=Path, default=None, help="Where to save the JSON report")
     inv.add_argument("--use-database", action="store_true",
                      help="Read deployments/topology/history from $DATABASE_URL instead of a fresh in-memory copy")
+    inv.add_argument("--metrics-backend", choices=METRICS_BACKENDS, default=None,
+                     help="Where metrics come from (default: $METRICS_BACKEND or file)")
+    inv.add_argument("--prometheus-url", default=None, help="Prometheus URL (default: $PROMETHEUS_URL)")
+    inv.add_argument("--traces-backend", choices=TRACES_BACKENDS, default=None,
+                     help="Where traces come from (default: $TRACES_BACKEND or file)")
+    inv.add_argument("--otlp-traces-file", default=None,
+                     help="OTLP/JSON file written by the OpenTelemetry Collector (default: $OTLP_TRACES_FILE)")
     inv.add_argument("-q", "--quiet", action="store_true", help="Do not print progress")
     args = parser.parse_args(argv)
 
@@ -95,7 +109,13 @@ def main(argv: list[str] | None = None) -> int:
     settings = settings.model_copy(update=overrides)
 
     dataset, _ground_truth = generate(get_scenario(args.scenario), seed=args.seed)
-    telemetry = TelemetryStore(dataset)
+    try:
+        telemetry = TelemetryStore(dataset,
+                                   metrics_backend=metrics_backend(args.metrics_backend, args.prometheus_url),
+                                   traces_backend=traces_backend(args.traces_backend, args.otlp_traces_file))
+    except BackendError as err:
+        print(f"Telemetry backend unavailable: {err}", file=sys.stderr)
+        return 5
     repo = _repository(dataset, args.use_database)
 
     import anthropic

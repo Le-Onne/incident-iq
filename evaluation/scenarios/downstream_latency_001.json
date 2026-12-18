@@ -1,0 +1,62 @@
+{
+  "scenario_id": "downstream_latency_001",
+  "incident_type": "downstream_dependency_latency",
+  "seed": 3001,
+  "difficulty": "medium",
+  "incident_prompt": "Checkout is very slow (p99 above 5 seconds) and some payments fail. Investigate the incident and identify the root cause.",
+  "root_cause": {
+    "category": "downstream_dependency_latency",
+    "service": "payment-service",
+    "component": "external payment provider stripe-sim (provider.authorize client in payment-service)",
+    "summary": "The external payment provider stripe-sim became slow at 15:47: authorisation calls from payment-service take 1.2-6s instead of ~30ms. Calls over the 5000ms client timeout fail with 502, so ~20% of checkouts fail and the rest are seconds slower. payment-service itself, its DB pool and postgres-primary are healthy."
+  },
+  "contributing_factors": [
+    "The 5000ms provider timeout is longer than the checkout latency budget.",
+    "The circuit breaker trips only on failures, not on slow calls, so it never opened."
+  ],
+  "required_evidence": [
+    "trace_provider_latency",
+    "provider_timeout_logs",
+    "payment_latency_jump"
+  ],
+  "supporting_evidence": [
+    "provider_circuit_breaker_logs",
+    "payment_internals_healthy",
+    "order_payment_dependency",
+    "checkout_latency_errors",
+    "order_payment_errors"
+  ],
+  "distractors": [
+    "auth_deploy",
+    "postgres_analytics_query",
+    "partner_rate_limit"
+  ],
+  "incorrect_conclusions": [
+    {
+      "category": "deployment_regression",
+      "service": "auth-service",
+      "why_wrong": "auth-service latency and errors are flat after its deploy and auth is not where checkout time is spent."
+    },
+    {
+      "category": "database_server_overload",
+      "service": "postgres-primary",
+      "why_wrong": "The analytics query started 5 minutes after errors began and DB spans stay fast throughout."
+    },
+    {
+      "category": "database_connection_exhaustion",
+      "service": "payment-service",
+      "why_wrong": "payments-pool usage and wait time are normal."
+    },
+    {
+      "category": "traffic_spike",
+      "service": "api-gateway",
+      "why_wrong": "Request rates are flat; the rate-limited partner feed was 20 minutes earlier."
+    }
+  ],
+  "recommended_actions": [
+    "Escalate to stripe-sim and check its status page; fail over to a secondary provider if one exists (requires human approval).",
+    "Lower the provider timeout and add a slow-call threshold to the circuit breaker.",
+    "Alert on provider.authorize latency separately from payment-service latency.",
+    "Monitor checkout latency and payment error rate to confirm recovery."
+  ]
+}

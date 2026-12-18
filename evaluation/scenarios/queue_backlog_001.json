@@ -1,0 +1,63 @@
+{
+  "scenario_id": "queue_backlog_001",
+  "incident_type": "queue_backlog",
+  "seed": 5001,
+  "difficulty": "hard",
+  "incident_prompt": "Checkout is failing with HTTP 503 from order-service and recent orders are not being fulfilled. Investigate the incident and identify the root cause.",
+  "root_cause": {
+    "category": "queue_backlog",
+    "service": "order-queue",
+    "component": "order-queue order.created consumers (fulfilment-worker) stuck on poison message msg-ord-58812",
+    "summary": "A gift-card-only order (ord-58812, items=0) produced an order.created message that crashes every fulfilment-worker consumer. Without a dead-letter queue the broker requeues it forever, consumption collapses to ~4 msg/s, and the queue fills to its 100000 max-length at 20:04. The broker then rejects publishes and order-service fails checkouts with 503."
+  },
+  "contributing_factors": [
+    "No dead-letter exchange or max delivery count on order.created.",
+    "fulfilment-worker does not handle orders without line items.",
+    "Queue depth alerting did not page before the queue was full."
+  ],
+  "required_evidence": [
+    "consumer_crash_loop_logs",
+    "queue_consumption_collapse",
+    "queue_full_logs"
+  ],
+  "supporting_evidence": [
+    "poison_message_origin",
+    "trace_publish_rejected",
+    "order_queue_dependency",
+    "publish_rejected_logs",
+    "checkout_failure_rate"
+  ],
+  "distractors": [
+    "payment_deploy",
+    "auth_latency_blip",
+    "postgres_checkpoint_spike"
+  ],
+  "incorrect_conclusions": [
+    {
+      "category": "deployment_regression",
+      "service": "payment-service",
+      "why_wrong": "payment-service metrics are normal after its deploy and payment is not where checkouts fail."
+    },
+    {
+      "category": "application_bug",
+      "service": "order-service",
+      "why_wrong": "order-service only fails because order-queue rejects its publishes."
+    },
+    {
+      "category": "traffic_spike",
+      "service": "order-queue",
+      "why_wrong": "publish_rate is flat until the queue is full; consumption collapsed."
+    },
+    {
+      "category": "database_server_overload",
+      "service": "postgres-primary",
+      "why_wrong": "The checkpoint spike was brief and query latency stayed normal."
+    }
+  ],
+  "recommended_actions": [
+    "Move message msg-ord-58812 to a parking queue so consumers can drain the backlog (requires human approval).",
+    "Add a dead-letter exchange and a max delivery count to order.created.",
+    "Fix fulfilment-worker to handle orders without line items.",
+    "Monitor queue_depth and consume_rate until the backlog is drained."
+  ]
+}

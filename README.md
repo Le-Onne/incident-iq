@@ -14,8 +14,8 @@ any recommended action needs human approval.
 | --- | --- | --- |
 | 1 | Telemetry simulator and first incident scenarios | done |
 | 2 | Investigation tools (`search_logs`, `get_metrics`, `get_traces`, `get_deployments`, `get_service_dependencies`, `get_incident_history`) and PostgreSQL incident store | done |
-| 3 | LangGraph investigation engine (Planner → Evidence Collector → Hypothesis Generator → Investigator → Root Cause Analyzer → Report Generator) | **in progress** (this PR) |
-| 4 | Observability: Prometheus, OpenTelemetry, Docker Compose | planned |
+| 3 | LangGraph investigation engine (Planner → Evidence Collector → Hypothesis Generator → Investigator → Root Cause Analyzer → Report Generator) | done |
+| 4 | Observability: Prometheus, OpenTelemetry Collector, Docker Compose; `correlate_signals`; four more incident types | **in progress** (this PR) |
 | 5 | React dashboard | planned |
 | 6 | Evaluation: 30-40 scenarios, root-cause accuracy, evidence precision/recall, false conclusion rate, tool efficiency, latency, vs. a rule-based baseline | planned |
 
@@ -53,6 +53,10 @@ Generation is fully deterministic: the same scenario and seed always produce ide
 | --- | --- | --- |
 | `db_connection_exhaustion_001` | A settlement batch job holds 16 of 20 connections in payment-service's pool, so checkout requests time out waiting for a connection (~38% HTTP 500). | order-service deployed 9 minutes earlier; constant auth cache warnings; a few gateway connection resets 15 minutes before. |
 | `deployment_regression_001` | inventory-service v2.4.0 throws `TypeError` reserving bundle SKUs; order-service surfaces ~33% checkout failures. | Postgres autovacuum spikes DB CPU just before the deploy; payment-service deployed 20 minutes earlier; queue rebalance spike. |
+| `downstream_latency_001` | The external payment provider `stripe-sim` slows to 1.2-6s; payment-service times out at 5s, so checkout p99 hits 5s and ~20% fail. | auth-service deployed 7 minutes before; a long analytics query spikes Postgres CPU, but only after errors began; a rate-limited partner feed. |
+| `resource_exhaustion_001` | inventory-service's unbounded stock cache fills after a big catalog sync: memory climbs for 30 minutes, GC thrashes, then pods are OOMKilled in a loop. | order-service deployed 7 minutes before the first OOMKill; standby replication lag warnings; constant payment provider 429 retries. |
+| `queue_backlog_001` | A poison message (gift-card order with no items) crash-loops every queue consumer; with no dead-letter queue the queue fills, then publishes are rejected and checkout fails with 503. | payment-service deployed 4 minutes before consumers fail; an auth latency blip; a Postgres checkpoint spike. |
+| `network_failure_001` | Packet loss in zone us-east-1b: order-service pods there time out connecting to payment-service (~27% of checkouts fail). payment-service never sees those requests. | payment-service deployed 12 minutes before (the obvious suspect) with a deprecation warning; gateway TLS certificate reload; steady 404s for a delisted SKU. |
 
 Each scenario has an answer key in [`evaluation/scenarios/`](evaluation/scenarios/) with the root cause,
 required evidence, distractors, conclusions that would be wrong, and recommended actions. Every dataset also
@@ -61,7 +65,7 @@ ids, which Phase 6 will use for evidence precision/recall.
 
 ## Investigation tools
 
-Six tools in [`backend/app/tools/`](backend/app/tools/) give the agent (Phase 3) the views an SRE uses. Each has a
+Seven tools in [`backend/app/tools/`](backend/app/tools/) give the agent (Phase 3) the views an SRE uses. Each has a
 typed Pydantic input and output, and every record it returns keeps its id (log id, trace id, metric series id,
 deployment id, `source->target` dependency id) so a report can cite exact evidence.
 
@@ -73,6 +77,7 @@ deployment id, `source->target` dependency id) so a report can cite exact eviden
 | `get_deployments` | PostgreSQL | deploys newest first, optionally with minutes before a reference time |
 | `get_service_dependencies` | PostgreSQL | upstream and downstream services up to N hops, with edge ids |
 | `get_incident_history` | PostgreSQL | resolved past incidents that started before the current incident window |
+| `correlate_signals` | telemetry + PostgreSQL | one cross-service timeline: in-window deploys, metrics leaving their baseline (and when they recovered), the first appearance of frequent WARN/ERROR log patterns, and the first failing trace per error origin |
 
 Two ways to call a tool:
 
@@ -90,14 +95,16 @@ an `error` message the agent can correct. Ground truth is never loaded by the to
 evidence label appears in any tool output.
 
 **Storage.** Logs, metrics and traces stay in an in-memory telemetry store, the way they would live in a log or
-metrics system. Deployments, the service catalog (components and dependencies) and incident history live in
+metrics system. Metrics can instead be queried from **Prometheus** and traces read from what the **OpenTelemetry
+Collector** exported (`METRICS_BACKEND=prometheus`, `TRACES_BACKEND=otlp`, or `--metrics-backend` /
+`--traces-backend`); see [Observability stack](#observability-stack). Deployments, the service catalog (components and dependencies) and incident history live in
 PostgreSQL behind a repository layer ([`backend/app/database/`](backend/app/database/)); SQLite works too and is
 what the tests use by default. CI runs the tool and repository tests on both.
 
 ## Investigation engine
 
 [`backend/app/agents/`](backend/app/agents/) is a LangGraph workflow that uses Claude (default `claude-opus-5-5`)
-and the six tools:
+and the seven tools:
 
 ```
 planner -> evidence_collector -> hypothesis_generator -> investigator -> root_cause_analyzer -> report_generator
@@ -132,6 +139,26 @@ It prints the report and saves it with the evidence, hypotheses and every tool c
 `.env` is git-ignored. The tests never call the API: they drive the graph with a scripted LLM
 ([`backend/app/agents/testing.py`](backend/app/agents/testing.py)) that makes real tool calls on the simulated data.
 
+## Observability stack
+
+[`infrastructure/`](infrastructure/) runs PostgreSQL, Prometheus and the OpenTelemetry Collector with Docker Compose:
+
+```bash
+python -m simulator export-observability                     # OpenMetrics + OTLP/JSON files for every scenario
+docker compose -f infrastructure/docker-compose.yml up -d --wait
+python -m backend.app.agents investigate --scenario network_failure_001 --metrics-backend prometheus --traces-backend otlp
+```
+
+- **Prometheus**: the simulator writes every metric as `incidentiq_<metric>{scenario, service, unit}` in
+  OpenMetrics format; a one-shot `promtool tsdb create-blocks-from openmetrics` job backfills it (the incidents
+  are in the past, so they can't be scraped). `get_metrics` then reads them with `query_range`.
+- **OpenTelemetry**: traces are written as OTLP/JSON; the collector's `otlpjsonfile` receiver replays them (it also
+  accepts live OTLP on 4317/4318) and its file exporter writes `infrastructure/data/otel-export/traces.jsonl`, which
+  `get_traces` reads back.
+- Both round-trips are lossless, and tests check the tools give identical answers on every backend. Without
+  Docker nothing changes: the default `file` backends read the generated dataset, and the unit tests use them.
+  CI's `integration` job starts the real stack and compares it with the file backends.
+
 ## Quick start
 
 ```bash
@@ -152,9 +179,9 @@ python -m pytest                                   # PostgreSQL tests also run i
 
 ```
 backend/app/
-  tools/              the six investigation tools, Phase 2
+  tools/              the seven investigation tools, Phase 2 and 4
   database/           SQLAlchemy tables, repository and loader CLI, Phase 2
-  services/           telemetry store, Phase 2
+  services/           telemetry store and Prometheus / OTLP backends, Phase 2 and 4
   agents/             LangGraph investigation engine and CLI, Phase 3
   api/                FastAPI, later phase
 frontend/             React dashboard, Phase 5
@@ -169,7 +196,7 @@ evaluation/
   scenarios/          expected diagnoses (answer keys)
   datasets/           generated telemetry (git-ignored)
   results/            evaluation outputs, Phase 6
-infrastructure/       Docker Compose, Prometheus, OpenTelemetry, Phase 4
+infrastructure/       Docker Compose, Prometheus, OpenTelemetry Collector, Phase 4
 tests/                pytest suite
 ```
 
