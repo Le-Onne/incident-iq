@@ -227,3 +227,6 @@ evaluation/datasets/*
 !evaluation/datasets/README.md
 evaluation/results/*
 !evaluation/results/.gitkeep
+
+# IncidentIQ local SQLite store (python -m backend.app.database)
+incidentiq.db
