@@ -230,3 +230,6 @@ evaluation/results/*
 
 # IncidentIQ local SQLite store (python -m backend.app.database)
 incidentiq.db
+
+# Investigation run outputs (python -m backend.app.agents investigate)
+evaluation/results/runs/

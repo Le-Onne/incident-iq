@@ -5,8 +5,11 @@ pydantic>=2.7,<3
 sqlalchemy>=2.0,<3
 psycopg[binary]>=3.2,<4
 
+# Phase 3: investigation engine
+anthropic>=2.22,<3
+langgraph>=1.3,<2
+python-dotenv>=1.0
+
 # Later phases (uncomment as they land)
 # fastapi>=0.115
 # uvicorn[standard]>=0.30
-# langgraph>=0.2
-# anthropic>=0.40

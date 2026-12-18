@@ -13,8 +13,8 @@ any recommended action needs human approval.
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 | Telemetry simulator and first incident scenarios | done |
-| 2 | Investigation tools (`search_logs`, `get_metrics`, `get_traces`, `get_deployments`, `get_service_dependencies`, `get_incident_history`) and PostgreSQL incident store | **in progress** (this PR) |
-| 3 | LangGraph investigation engine (Planner → Evidence Collector → Hypothesis Generator → Investigator → Root Cause Analyzer → Report Generator) | planned |
+| 2 | Investigation tools (`search_logs`, `get_metrics`, `get_traces`, `get_deployments`, `get_service_dependencies`, `get_incident_history`) and PostgreSQL incident store | done |
+| 3 | LangGraph investigation engine (Planner → Evidence Collector → Hypothesis Generator → Investigator → Root Cause Analyzer → Report Generator) | **in progress** (this PR) |
 | 4 | Observability: Prometheus, OpenTelemetry, Docker Compose | planned |
 | 5 | React dashboard | planned |
 | 6 | Evaluation: 30-40 scenarios, root-cause accuracy, evidence precision/recall, false conclusion rate, tool efficiency, latency, vs. a rule-based baseline | planned |
@@ -94,6 +94,44 @@ metrics system. Deployments, the service catalog (components and dependencies) a
 PostgreSQL behind a repository layer ([`backend/app/database/`](backend/app/database/)); SQLite works too and is
 what the tests use by default. CI runs the tool and repository tests on both.
 
+## Investigation engine
+
+[`backend/app/agents/`](backend/app/agents/) is a LangGraph workflow that uses Claude (default `claude-opus-5-5`)
+and the six tools:
+
+```
+planner -> evidence_collector -> hypothesis_generator -> investigator -> root_cause_analyzer -> report_generator
+                                        ^                    |   ^   |
+                                        +--- all refuted ----+   +---+  still open and budget left
+```
+
+- **Planner** writes the questions and first checks. **Evidence collector** runs tools and records factual
+  observations with exact record ids. **Hypothesis generator** proposes up to four testable causes, including
+  the tempting wrong ones. **Investigator** tests the open hypotheses with more tool calls and gives each a
+  verdict (supported, refuted, inconclusive). The loop ends when one is supported with confidence >= 0.8, after
+  `MAX_INVESTIGATION_ITERATIONS` rounds, or when the `MAX_TOOL_CALLS` budget is spent.
+- **Root cause analyzer** decides between `root_cause_identified`, `probable_cause` and `insufficient_evidence`.
+  **Report generator** writes an `InvestigationReport` that keeps confirmed evidence, the probable cause,
+  unverified hypotheses and ruled-out hypotheses apart, and cites evidence by id.
+- The code, not the model, assigns evidence ids and checks every cited record id against what the tools
+  actually returned. Invented ids are flagged, "supported" without verified evidence is downgraded, and a cause
+  with no verified evidence becomes `insufficient_evidence`. Corrections are listed under `warnings`.
+- Recommended actions are suggestions only; every one is marked as needing human approval.
+
+Run it (needs Claude API credentials, see below):
+
+```bash
+python -m backend.app.agents investigate --scenario db_connection_exhaustion_001
+python -m backend.app.agents investigate --scenario deployment_regression_001 --effort medium --max-iterations 2
+```
+
+It prints the report and saves it with the evidence, hypotheses and every tool call to
+`evaluation/results/runs/`. Each run calls the Claude API and is billed to your account.
+
+**Credentials.** Copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY` (or sign in with `ant auth login`).
+`.env` is git-ignored. The tests never call the API: they drive the graph with a scripted LLM
+([`backend/app/agents/testing.py`](backend/app/agents/testing.py)) that makes real tool calls on the simulated data.
+
 ## Quick start
 
 ```bash
@@ -117,7 +155,8 @@ backend/app/
   tools/              the six investigation tools, Phase 2
   database/           SQLAlchemy tables, repository and loader CLI, Phase 2
   services/           telemetry store, Phase 2
-  agents/, api/       LangGraph engine and FastAPI, Phase 3+
+  agents/             LangGraph investigation engine and CLI, Phase 3
+  api/                FastAPI, later phase
 frontend/             React dashboard, Phase 5
 simulator/
   models.py           Pydantic models for telemetry and ground truth
