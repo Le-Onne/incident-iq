@@ -312,7 +312,7 @@ export function EvidencePanel({ run }: { run: Investigation | null }) {
   if (!run?.evidence.length) return <Empty run={run} what="evidence" />;
   return (
     <section className="panel">
-      <table className="table">
+      <div className="table-wrap"><table className="table evidence">
         <thead>
           <tr><th>ID</th><th>Source</th><th>Service</th><th>Observation</th><th>Records</th><th>By</th></tr>
         </thead>
@@ -328,7 +328,7 @@ export function EvidencePanel({ run }: { run: Investigation | null }) {
                   <div className="small warn-text">unverified ids: {e.unverified_record_ids.join(", ")}</div>
                 )}
               </td>
-              <td className="mono small records">
+              <td className="mono small records" title={e.record_ids.join(", ")}>
                 {e.record_ids.slice(0, 4).join(", ")}
                 {e.record_ids.length > 4 && ` +${e.record_ids.length - 4}`}
               </td>
@@ -336,7 +336,7 @@ export function EvidencePanel({ run }: { run: Investigation | null }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </section>
   );
 }
@@ -468,7 +468,7 @@ function ToolsPanel({ run }: { run: Investigation | null }) {
   if (!run?.tool_calls.length) return <Empty run={run} what="tool calls" />;
   return (
     <section className="panel">
-      <table className="table">
+      <div className="table-wrap"><table className="table tools">
         <thead><tr><th>#</th><th>Step</th><th>Tool</th><th>Arguments</th><th>Result</th></tr></thead>
         <tbody>
           {run.tool_calls.map((c, i) => (
@@ -476,12 +476,17 @@ function ToolsPanel({ run }: { run: Investigation | null }) {
               <td className="muted">{i + 1}</td>
               <td className="small">{STEP_LABELS[c.node] ?? c.node}</td>
               <td className="mono">{c.tool}</td>
-              <td className="mono small args">{JSON.stringify(c.arguments)}</td>
+              <td className="small args" title={JSON.stringify(c.arguments, null, 2)}>
+                {Object.entries(c.arguments).map(([k, v]) => (
+                  <div key={k} className="arg"><span className="arg-key">{k}</span>{" "}
+                    <span className="mono">{typeof v === "string" ? v : JSON.stringify(v)}</span></div>
+                ))}
+              </td>
               <td className={c.ok ? "small" : "small warn-text"}>{c.ok ? c.summary : c.error}</td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </section>
   );
 }
