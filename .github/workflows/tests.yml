@@ -1,9 +1,8 @@
 name: tests
 
 on:
+  # Every branch: a pull request shows the checks of its latest pushed commit.
   push:
-    branches: [main]
-  pull_request:
 
 jobs:
   pytest:
@@ -51,11 +50,26 @@ jobs:
         env:
           PROMETHEUS_URL: http://localhost:9090
           OTLP_TRACES_FILE: infrastructure/data/otel-export/traces.jsonl
-        run: python -m pytest -q -m integration tests/integration
+        run: |
+          set +e
+          python -m pytest -q -m integration tests/integration -rf --tb=short 2>&1 | tee pytest.log
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            # Surface the failure as an annotation (readable without opening the log).
+            msg=$(grep -E "^(E |FAILED|ERROR)" pytest.log | cut -c1-400 | head -25 | awk 'BEGIN{ORS="%0A"}1')
+            echo "::error title=integration tests failed::${msg}"
+          fi
+          exit $status
       - name: Repository tests on the Compose PostgreSQL
         env:
           TEST_DATABASE_URL: postgresql://incidentiq:incidentiq@localhost:5432/incidentiq_test
         run: python -m pytest -q tests/database
       - name: Stack logs
         if: failure()
-        run: docker compose -f infrastructure/docker-compose.yml logs --no-color
+        run: |
+          docker compose -f infrastructure/docker-compose.yml logs --no-color
+          for svc in prometheus-backfill prometheus otel-collector; do
+            msg=$(docker compose -f infrastructure/docker-compose.yml logs --no-color --tail 15 "$svc" 2>&1 | cut -c1-300 | awk 'BEGIN{ORS="%0A"}1')
+            echo "::warning title=$svc logs::${msg}"
+          done
+          ls -la infrastructure/data/otel-export || true
