@@ -180,7 +180,7 @@ python -m backend.app.agents investigate --scenario network_failure_001 --metric
 ## Dashboard
 
 A FastAPI service ([`backend/app/api/`](backend/app/api/)) runs investigations in the background and streams
-their progress; a React dashboard ([`frontend/`](frontend/)) shows it.
+their progress; a React dashboard ([`frontend/`](frontend/)) shows it. New to it? Read the [dashboard guide](docs/dashboard-guide.md).
 
 ```bash
 cd frontend && npm install && npm run build && cd ..   # once, and after frontend changes (Node 22.22+)
