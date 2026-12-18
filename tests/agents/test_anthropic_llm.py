@@ -69,7 +69,7 @@ def test_tool_loop_round_trip(executor):
     assert first["betas"] == ["server-side-fallback-2026-07-01"] and first["fallbacks"] == "default"
     assert first["cache_control"] == {"type": "ephemeral"}
     assert {t["name"] for t in first["tools"]} == {"search_logs", "get_metrics", "get_traces", "get_deployments",
-                                                    "get_service_dependencies", "get_incident_history"}
+                                                    "get_service_dependencies", "get_incident_history", "correlate_signals"}
     assert "thinking" not in first  # Opus 5.5 always thinks; the parameter is left out
 
     assistant, user = second["messages"][1], second["messages"][2]

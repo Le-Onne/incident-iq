@@ -49,3 +49,24 @@ def test_settings_come_from_flags(monkeypatch, tmp_path):
               "--max-tool-calls", "25", "--out", str(tmp_path / "r.json"), "-q"])
     s = seen["settings"]
     assert (s.model, s.effort, s.max_iterations, s.max_tool_calls) == ("claude-sonnet-5-5", "medium", 2, 25)
+
+
+def test_unreachable_backend_is_reported(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli, "make_llm", lambda settings: ScriptedLLM(scripts.db_script()))
+    code = cli.main(["investigate", "--scenario", DB, "--traces-backend", "otlp",
+                     "--otlp-traces-file", str(tmp_path / "missing.jsonl"), "-q"])
+    assert code == 5
+    assert "Telemetry backend unavailable" in capsys.readouterr().err
+
+
+def test_investigate_on_otlp_traces(monkeypatch, tmp_path, capsys):
+    from simulator import generate, get_scenario
+    from simulator.export import to_otlp_lines
+
+    ds, _ = generate(get_scenario(DB))
+    path = tmp_path / "traces.jsonl"
+    path.write_text("\n".join(to_otlp_lines(ds)) + "\n")
+    monkeypatch.setattr(cli, "make_llm", lambda settings: ScriptedLLM(scripts.db_script()))
+    assert cli.main(["investigate", "--scenario", DB, "--traces-backend", "otlp", "--otlp-traces-file", str(path),
+                     "--out", str(tmp_path / "r.json"), "-q"]) == 0
+    assert "Root cause identified" in capsys.readouterr().out

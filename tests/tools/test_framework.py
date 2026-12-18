@@ -9,14 +9,15 @@ from backend.app.database.__main__ import main as db_cli
 from backend.app.services import TelemetryStore
 from backend.app.tools import TOOL_CLASSES, ToolContext, build_tools, tool_specs
 from simulator.io import GROUND_TRUTH_FILE, write_dataset
+from simulator import SCENARIOS
 
 DB = "db_connection_exhaustion_001"
 DEPLOY = "deployment_regression_001"
 EXPECTED_TOOLS = {"search_logs", "get_metrics", "get_traces", "get_deployments", "get_service_dependencies",
-                  "get_incident_history"}
+                  "get_incident_history", "correlate_signals"}
 
 
-def test_six_tools_with_json_schemas():
+def test_all_tools_with_json_schemas():
     specs = tool_specs()
     assert {s["name"] for s in specs} == EXPECTED_TOOLS
     for spec in specs:
@@ -98,7 +99,7 @@ def test_context_requires_a_loaded_dataset(generated):
         ToolContext(TelemetryStore(generated(DB)[0]), repo)
     repo.load_dataset(generated(DB)[0])
     assert set(build_tools(ToolContext(TelemetryStore(generated(DB)[0]), repo))) == EXPECTED_TOOLS
-    assert len(TOOL_CLASSES) == 6
+    assert len(TOOL_CLASSES) == 7
 
 
 def test_database_cli_loads_everything(tmp_path, capsys):
@@ -109,5 +110,5 @@ def test_database_cli_loads_everything(tmp_path, capsys):
     assert DB in out and DEPLOY in out and "incident history: 8 incidents" in out
     engine = make_engine(url)
     repo = IncidentRepository(session_factory(engine))
-    assert repo.dataset_ids() == [DB, DEPLOY]
+    assert repo.dataset_ids() == sorted(SCENARIOS)
     engine.dispose()

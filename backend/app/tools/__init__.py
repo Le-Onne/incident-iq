@@ -13,6 +13,7 @@ from typing import Any
 
 from backend.app.tools.base import BaseTool, ToolError, ToolInput, ToolOutput, ToolResult
 from backend.app.tools.context import ToolContext
+from backend.app.tools.correlate import CorrelateSignalsTool
 from backend.app.tools.dependencies import GetServiceDependenciesTool
 from backend.app.tools.deployments import GetDeploymentsTool
 from backend.app.tools.incidents import GetIncidentHistoryTool
@@ -27,6 +28,7 @@ TOOL_CLASSES: tuple[type[BaseTool], ...] = (
     GetDeploymentsTool,
     GetServiceDependenciesTool,
     GetIncidentHistoryTool,
+    CorrelateSignalsTool,
 )
 
 
@@ -42,6 +44,7 @@ def tool_specs() -> list[dict[str, Any]]:
 __all__ = [
     "TOOL_CLASSES",
     "BaseTool",
+    "CorrelateSignalsTool",
     "GetDeploymentsTool",
     "GetIncidentHistoryTool",
     "GetMetricsTool",

@@ -1,0 +1,84 @@
+# IncidentIQ observability stack: PostgreSQL, Prometheus and the OpenTelemetry Collector.
+#
+#   python -m simulator export-observability        # writes infrastructure/data/{prometheus,otel}-import
+#   docker compose -f infrastructure/docker-compose.yml up -d --wait
+#
+# Prometheus is backfilled once from data/prometheus-import/metrics.om (historical samples cannot be scraped).
+# The collector replays data/otel-import/*.jsonl through a real OTLP pipeline into data/otel-export/traces.jsonl,
+# and also accepts live OTLP on 4317 (gRPC) and 4318 (HTTP).
+# After regenerating data, reset with: docker compose -f infrastructure/docker-compose.yml down -v
+name: incidentiq
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: incidentiq
+      POSTGRES_PASSWORD: incidentiq  # local development only
+      POSTGRES_DB: incidentiq
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U incidentiq -d incidentiq"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  prometheus-backfill:
+    image: prom/prometheus:v3.5.0
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ -f /prometheus/.incidentiq-backfilled ]; then echo "already backfilled"; exit 0; fi
+        if [ ! -s /import/metrics.om ]; then
+          echo "missing /import/metrics.om: run 'python -m simulator export-observability' first" >&2; exit 1
+        fi
+        promtool tsdb create-blocks-from openmetrics /import/metrics.om /prometheus
+        touch /prometheus/.incidentiq-backfilled
+    volumes:
+      - ./data/prometheus-import:/import:ro
+      - prometheus-data:/prometheus
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    depends_on:
+      prometheus-backfill:
+        condition: service_completed_successfully
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # The simulated incidents are in the past: keep backfilled blocks instead of expiring them.
+      - --storage.tsdb.retention.time=100y
+      - --web.enable-lifecycle
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:9090/-/ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.130.0
+    # Root so the file exporter can write to the bind-mounted export directory on any host.
+    user: "0:0"
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+      - "13133:13133"
+    volumes:
+      - ./otel/collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+      - ./data/otel-import:/import:ro
+      - ./data/otel-export:/export
+
+volumes:
+  postgres-data:
+  prometheus-data:

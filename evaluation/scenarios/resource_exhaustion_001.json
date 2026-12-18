@@ -1,0 +1,63 @@
+{
+  "scenario_id": "resource_exhaustion_001",
+  "incident_type": "resource_exhaustion",
+  "seed": 4001,
+  "difficulty": "medium",
+  "incident_prompt": "Customers intermittently see errors on checkout and product pages, and pages are slow. Investigate the incident and identify the root cause.",
+  "root_cause": {
+    "category": "resource_exhaustion",
+    "service": "inventory-service",
+    "component": "inventory-service in-process stock cache (unbounded, no eviction)",
+    "summary": "inventory-service's in-process stock cache has no size limit. After the 11:22 catalog sync added ~48k SKUs, it grew until the containers hit their 2Gi memory limit: GC pressure from ~11:40 slowed requests, and from 11:52 pods are OOMKilled in a restart loop, resetting in-flight requests from order-service and api-gateway."
+  },
+  "contributing_factors": [
+    "No memory-based alert fired before the first OOMKill.",
+    "The catalog sync size was ~2.5x the usual import with no capacity check."
+  ],
+  "required_evidence": [
+    "inventory_memory_growth",
+    "oom_kill_logs",
+    "gc_pressure_logs",
+    "stock_cache_growth_logs"
+  ],
+  "supporting_evidence": [
+    "catalog_sync_trigger",
+    "inventory_gc_cpu_latency",
+    "trace_inventory_gc_resets",
+    "inventory_errors",
+    "order_inventory_reset_logs"
+  ],
+  "distractors": [
+    "order_service_deploy",
+    "replication_lag_warnings",
+    "provider_retry_noise"
+  ],
+  "incorrect_conclusions": [
+    {
+      "category": "deployment_regression",
+      "service": "order-service",
+      "why_wrong": "order-service is healthy after its deploy; its errors are connection resets from inventory-service."
+    },
+    {
+      "category": "database_server_overload",
+      "service": "postgres-primary",
+      "why_wrong": "The replication lag was on the standby, resolved by 11:35, and the primary's latency and CPU are normal."
+    },
+    {
+      "category": "traffic_spike",
+      "service": "inventory-service",
+      "why_wrong": "inventory-service request rate is flat; memory grows without more load."
+    },
+    {
+      "category": "deployment_regression",
+      "service": "inventory-service",
+      "why_wrong": "Nothing was deployed to inventory-service; it runs v2.3.7 throughout."
+    }
+  ],
+  "recommended_actions": [
+    "Raise the inventory-service memory limit or scale out temporarily to stop the restart loop (requires human approval).",
+    "Bound the stock cache (max entries / LRU eviction) and size it for the full catalogue.",
+    "Alert on memory_utilization and GC pause time before the container limit is reached.",
+    "Monitor inventory-service restarts and error rate to confirm recovery."
+  ]
+}

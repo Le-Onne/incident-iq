@@ -13,3 +13,9 @@ def test_cli_generate_and_export(tmp_path, capsys):
 
     assert main(["export-expected", "--out", str(tmp_path / "scenarios")]) == 0
     assert (tmp_path / "scenarios" / "db_connection_exhaustion_001.json").exists()
+
+
+def test_cli_export_observability(tmp_path, capsys):
+    assert main(["export-observability", "--out", str(tmp_path)]) == 0
+    assert (tmp_path / "prometheus-import" / "metrics.om").read_text().endswith("# EOF\n")
+    assert (tmp_path / "otel-import" / "network_failure_001.jsonl").exists()
