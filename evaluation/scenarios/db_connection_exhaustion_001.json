@@ -1,0 +1,63 @@
+{
+  "scenario_id": "db_connection_exhaustion_001",
+  "incident_type": "database_connection_exhaustion",
+  "seed": 1001,
+  "difficulty": "medium",
+  "incident_prompt": "The payment service is experiencing elevated HTTP 500 errors. Investigate the incident and identify the root cause.",
+  "root_cause": {
+    "category": "database_connection_exhaustion",
+    "service": "payment-service",
+    "component": "payments-pool",
+    "summary": "payment-service's database connection pool 'payments-pool' (size 20) is exhausted. The settlement-reconciliation batch job started at 13:48 with 16 workers holding long-running transactions on the same pool, so checkout requests wait for connections and time out after 5s, returning HTTP 500."
+  },
+  "contributing_factors": [
+    "Batch job shares the request-path connection pool instead of using an isolated pool.",
+    "Pool size of 20 leaves little headroom when 16 connections are held by batch workers."
+  ],
+  "required_evidence": [
+    "pool_timeout_logs",
+    "payment_pool_saturation",
+    "trace_pool_wait",
+    "batch_job_running"
+  ],
+  "supporting_evidence": [
+    "pool_near_capacity_logs",
+    "db_server_healthy",
+    "traffic_stable",
+    "other_pools_healthy",
+    "payment_db_dependency"
+  ],
+  "distractors": [
+    "order_service_deploy",
+    "auth_cache_warnings",
+    "gateway_conn_reset"
+  ],
+  "incorrect_conclusions": [
+    {
+      "category": "deployment_regression",
+      "service": "order-service",
+      "why_wrong": "Only a timing coincidence; the change is UI-only and errors originate in payment-service pool acquisition."
+    },
+    {
+      "category": "database_server_overload",
+      "service": "postgres-primary",
+      "why_wrong": "postgres-primary has ~72/200 connections and normal CPU; other pools are healthy."
+    },
+    {
+      "category": "network_failure",
+      "service": "api-gateway",
+      "why_wrong": "Connection resets were transient, 15+ minutes before onset, and retried successfully."
+    },
+    {
+      "category": "traffic_spike",
+      "service": "payment-service",
+      "why_wrong": "Request rate is flat across the window."
+    }
+  ],
+  "recommended_actions": [
+    "Pause or reschedule the settlement-reconciliation job (requires human approval).",
+    "Give batch workloads a dedicated, capped connection pool separate from the request path.",
+    "Alert on payments-pool utilisation and connection wait time.",
+    "Monitor payment-service error rate and pool wait time to confirm recovery."
+  ]
+}
