@@ -77,12 +77,13 @@ class EvidenceBatch(_Model):
 
 
 class HypothesisDraft(_Model):
-    statement: str = Field(description="A specific, testable cause, e.g. 'X's connection pool is exhausted by Y'.")
+    statement: str = Field(description="One short plain sentence (under 20 words) naming a specific, testable "
+                                       "cause, e.g. 'A batch job exhausts payment-service's DB pool'.")
     category: str = Field(description="Short snake_case category, e.g. database_connection_exhaustion, "
                                       "deployment_regression, traffic_spike, network_failure.")
     service: str = Field(description="Service where the cause would be.")
     component: str | None = Field(None, description="More specific component, e.g. a pool or version, if known.")
-    rationale: str = Field(description="Why the evidence so far makes this plausible.")
+    rationale: str = Field(description="One short sentence: why the evidence makes this plausible.")
     evidence_ids: list[str] = Field(description="E# ids of evidence that motivated it.")
     tests: list[str] = Field(description="Checks that would confirm or refute it.")
 
@@ -97,7 +98,8 @@ class HypothesisVerdict(_Model):
     confidence: float = Field(ge=0, le=1, description="How sure you are this hypothesis is the root cause.")
     supporting: list[str] = Field(description="E# ids, or N# refs of your new findings, that support it.")
     contradicting: list[str] = Field(description="E# ids or N# refs that contradict it.")
-    reasoning: str
+    reasoning: str = Field(description="One or two short plain sentences (under 40 words) on why. Cite E# ids "
+                                       "instead of repeating numbers and record ids.")
 
 
 class InvestigationRound(_Model):
@@ -120,9 +122,12 @@ class RootCauseAnalysis(_Model):
     category: str | None = None
     service: str | None = None
     component: str | None = None
-    summary: str | None = Field(None, description="The cause and how it produces the symptoms.")
+    summary: str | None = Field(None, description="One or two short plain sentences (under 40 words): what broke "
+                                                 "and how that caused the symptoms. No record ids or long lists of "
+                                                 "numbers; those belong in the evidence.")
     confidence: float = Field(ge=0, le=1)
-    causal_chain: list[str] = Field(description="Ordered steps from trigger to user-visible symptom.")
+    causal_chain: list[str] = Field(description="Ordered steps from trigger to user-visible symptom, a few words "
+                                                "each.")
     evidence_ids: list[str] = Field(description="E# ids that directly support the conclusion.")
     ruled_out: list[RuledOut]
     gaps: list[str] = Field(description="What could not be verified or is still unknown.")
@@ -130,22 +135,24 @@ class RootCauseAnalysis(_Model):
 
 class TimelineEvent(_Model):
     time: datetime
-    event: str
+    event: str = Field(description="A few words, e.g. 'Batch job starts'.")
     evidence_ids: list[str]
 
 
 class ActionDraft(_Model):
-    action: str
-    rationale: str
+    action: str = Field(description="One short imperative sentence.")
+    rationale: str = Field(description="One short sentence.")
 
 
 class UnverifiedNote(_Model):
     hypothesis_id: str
-    why_unverified: str
+    why_unverified: str = Field(description="One short sentence.")
 
 
 class ReportDraft(_Model):
-    summary: str = Field(description="3-5 sentence summary for the on-call engineer.")
+    summary: str = Field(description="Two or three short plain sentences (under 60 words in all) for a busy "
+                                   "on-call engineer: what is broken, the likely cause, and how sure we are. "
+                                   "No record ids or long lists of numbers.")
     confirmed_evidence_ids: list[str] = Field(
         description="E# ids of the observed facts that matter for the conclusion, most important first.")
     timeline: list[TimelineEvent]

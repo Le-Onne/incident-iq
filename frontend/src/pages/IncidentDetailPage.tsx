@@ -17,6 +17,7 @@ import {
   SeverityBadge,
   StatusPill,
 } from "../components/Badges";
+import { Brief } from "../components/Brief";
 import { MetricChart } from "../components/MetricChart";
 import { duration, pct, STEP_LABELS, STEPS, utcDateTime, utcTime, words } from "../format";
 
@@ -264,7 +265,7 @@ function ConclusionCard({ run }: { run: Investigation }) {
       </h2>
       {cause ? (
         <>
-          <p className="cause">{cause.summary}</p>
+          <Brief className="cause" text={cause.summary} />
           <div className="meta">
             <span>{words(cause.category)}</span>
             <span className="mono">{cause.service}{cause.component ? ` / ${cause.component}` : ""}</span>
@@ -273,7 +274,7 @@ function ConclusionCard({ run }: { run: Investigation }) {
           <div className="confidence"><div style={{ width: pct(cause.confidence) }} /></div>
         </>
       ) : (
-        <p>{report.summary}</p>
+        <Brief text={report.summary} />
       )}
     </section>
   );
@@ -354,7 +355,7 @@ export function HypothesesPanel({ run }: { run: Investigation | null }) {
             <span className="conf">confidence {pct(h.confidence)}</span>
           </header>
           <p className="statement">{h.statement}</p>
-          {h.reasoning && <p className="muted">{h.reasoning}</p>}
+          {h.reasoning && <Brief className="muted" text={h.reasoning} sentences={1} />}
           <div className="refs small">
             {h.supporting_evidence.length > 0 && <span>supports: <span className="mono">{h.supporting_evidence.join(", ")}</span></span>}
             {h.contradicting_evidence.length > 0 && <span>contradicts: <span className="mono">{h.contradicting_evidence.join(", ")}</span></span>}
@@ -378,7 +379,7 @@ export function ReportPanel({ run }: { run: Investigation | null }) {
     <div className="report">
       <section className="panel">
         <h2>Summary <ConclusionBadge conclusion={report.conclusion} /></h2>
-        <p>{report.summary}</p>
+        <Brief text={report.summary} />
         {report.probable_cause && report.probable_cause.causal_chain.length > 0 && (
           <>
             <h3>Causal chain</h3>
