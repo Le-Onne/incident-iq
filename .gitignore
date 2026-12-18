@@ -225,13 +225,11 @@ __marimo__/
 # IncidentIQ: generated simulator output (regenerate with `python -m simulator generate --all`)
 evaluation/datasets/*
 !evaluation/datasets/README.md
-evaluation/results/*
-!evaluation/results/.gitkeep
 
 # IncidentIQ local SQLite store (python -m backend.app.database)
 incidentiq.db
 
-# Investigation run outputs (python -m backend.app.agents investigate)
+# Investigation and evaluation run outputs; published summaries live in evaluation/results/<system>/
 evaluation/results/runs/
 
 # Observability stack inputs/outputs (python -m simulator export-observability; docker compose)

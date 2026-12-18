@@ -58,5 +58,7 @@
     "Fix the None handling in reserve_stock for bundle SKUs and add a regression test.",
     "Introduce canary deployments with automatic error-rate checks for inventory-service.",
     "Monitor order-service and inventory-service error rates to confirm recovery after rollback."
-  ]
+  ],
+  "case_type": "standard",
+  "expected_conclusion": "root_cause_identified"
 }

@@ -220,7 +220,7 @@ def generate(scenario: Scenario, seed: int | None = None) -> tuple[IncidentDatas
         traces=traces,
     )
     ground_truth = _ground_truth(scenario, seed, dataset, log_labels, trace_labels)
-    return dataset, ground_truth
+    return scenario.finalize(dataset, ground_truth)
 
 
 def _ground_truth(scenario: Scenario, seed: int, ds: IncidentDataset, log_labels: dict, trace_labels: dict) -> GroundTruth:

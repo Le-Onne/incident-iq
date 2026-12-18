@@ -15,11 +15,23 @@ any recommended action needs human approval.
 | 1 | Telemetry simulator and first incident scenarios | done |
 | 2 | Investigation tools (`search_logs`, `get_metrics`, `get_traces`, `get_deployments`, `get_service_dependencies`, `get_incident_history`) and PostgreSQL incident store | done |
 | 3 | LangGraph investigation engine (Planner → Evidence Collector → Hypothesis Generator → Investigator → Root Cause Analyzer → Report Generator) | done |
-| 4 | Observability: Prometheus, OpenTelemetry Collector, Docker Compose; `correlate_signals`; four more incident types | **in progress** (this PR) |
-| 5 | FastAPI service with live progress (Server-Sent Events), React dashboard, demo mode without an API key | **in progress** (this PR) |
-| 6 | Evaluation: 30-40 scenarios, root-cause accuracy, evidence precision/recall, false conclusion rate, tool efficiency, latency, vs. a rule-based baseline | planned |
+| 4 | Observability: Prometheus, OpenTelemetry Collector, Docker Compose; `correlate_signals`; four more incident types | done |
+| 5 | FastAPI service with live progress (Server-Sent Events), React dashboard, demo mode without an API key | done |
+| 6 | Evaluation: 30-40 scenarios, root-cause accuracy, evidence precision/recall, false conclusion rate, tool efficiency, latency, vs. a rule-based baseline | **in progress** (this PR) |
 
-No evaluation results are reported yet. Numbers will only appear here once they come from real runs.
+### Evaluation results
+
+36 scenarios, 6 per incident type, including misleading, missing-data and inconclusive cases (details and
+limitations in [`evaluation/README.md`](evaluation/README.md)).
+
+| System | Root-cause accuracy | False conclusions | Evidence precision | Evidence recall | Tool calls | Latency (median) |
+| --- | --- | --- | --- | --- | --- | --- |
+| Rule-based baseline ([report](evaluation/results/baseline/report.md)) | 78% | 22% | 87% | 47% | 4.0 | 0.02s |
+| Claude agent | pending | pending | pending | pending | pending | pending |
+
+The agent row is pending: it needs a run with a Claude API key (`python -m evaluation run --system agent`,
+roughly $1-3 per scenario, an estimate). The baseline gets every misleading case wrong: it blames the loudest
+errors, which come from an unrelated background job.
 
 ## Simulated platform
 
@@ -61,7 +73,8 @@ Generation is fully deterministic: the same scenario and seed always produce ide
 Each scenario has an answer key in [`evaluation/scenarios/`](evaluation/scenarios/) with the root cause,
 required evidence, distractors, conclusions that would be wrong, and recommended actions. Every dataset also
 gets a hidden `ground_truth.json` mapping named evidence signals to the exact log, trace, metric and deployment
-ids, which Phase 6 will use for evidence precision/recall.
+ids, which the evaluation uses for evidence precision/recall. Phase 6 adds five variants of each scenario
+(36 in all), described in [`evaluation/README.md`](evaluation/README.md).
 
 ## Investigation tools
 
@@ -233,7 +246,8 @@ simulator/
 evaluation/
   scenarios/          expected diagnoses (answer keys)
   datasets/           generated telemetry (git-ignored)
-  results/            evaluation outputs, Phase 6
+  results/            published evaluation results (baseline/, agent/)
+  evaluator.py        scoring; baseline.py rule-based diagnoser; runner.py; python -m evaluation
 infrastructure/       Docker Compose, Prometheus, OpenTelemetry Collector, Phase 4
 tests/                pytest suite
 ```

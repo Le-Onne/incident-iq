@@ -49,7 +49,12 @@ class ToolExecutor:
         self.max_calls = max_calls
         self.calls: list[ToolCallRecord] = []
         self.seen_ids: set[str] = set()
+        self.data_gaps: list[str] = []  # queries that found no data, so absence is not read as health
         self.on_call = on_call  # e.g. to stream progress to a dashboard
+
+    def _gap(self, note: str) -> None:
+        if note not in self.data_gaps:
+            self.data_gaps.append(note)
 
     def _record(self, record: ToolCallRecord) -> None:
         self.calls.append(record)
@@ -79,7 +84,12 @@ class ToolExecutor:
         result = tool.invoke(arguments)
         if not result.ok:
             self._record(ToolCallRecord(node=node, tool=name, arguments=arguments, ok=False, error=result.error))
+            if (result.error or "").startswith("unknown metric"):  # e.g. a series that is not instrumented
+                self._gap(f"{name}: {result.error}")
             return f"Error: {result.error}", True
+        if isinstance(result.data, dict) and result.data.get("total_matches") == 0:
+            shown = ", ".join(f"{k}={v}" for k, v in arguments.items() if k not in ("limit", "include_spans"))
+            self._gap(f"{name}({shown}) found no records")
         _collect_ids(result.data, self.seen_ids)
         self._record(ToolCallRecord(node=node, tool=name, arguments=arguments, ok=True,
                                     summary=_summarise(result.data or {})))

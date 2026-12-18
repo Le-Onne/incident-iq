@@ -59,5 +59,7 @@
     "Bound the stock cache (max entries / LRU eviction) and size it for the full catalogue.",
     "Alert on memory_utilization and GC pause time before the container limit is reached.",
     "Monitor inventory-service restarts and error rate to confirm recovery."
-  ]
+  ],
+  "case_type": "standard",
+  "expected_conclusion": "root_cause_identified"
 }

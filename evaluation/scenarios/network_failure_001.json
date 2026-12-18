@@ -53,5 +53,7 @@
     "Escalate the us-east-1b packet loss to the network/cloud provider team.",
     "Add zone-aware routing and outlier ejection for order-service -> payment-service calls.",
     "Do not roll back payment-service: it is healthy."
-  ]
+  ],
+  "case_type": "standard",
+  "expected_conclusion": "root_cause_identified"
 }

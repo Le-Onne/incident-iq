@@ -13,7 +13,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from simulator.models import EvidenceSignal, ExpectedDiagnosis, IncidentReport
+from simulator.models import EvidenceSignal, ExpectedDiagnosis, GroundTruth, IncidentDataset, IncidentReport
 from simulator.traces import PlannedLog, SpanPlan
 
 
@@ -85,6 +85,10 @@ class Scenario(ABC):
 
     def extra_logs(self, rng: random.Random) -> list[PlannedLog]:
         return []
+
+    def finalize(self, dataset: IncidentDataset, ground_truth: GroundTruth) -> tuple[IncidentDataset, GroundTruth]:
+        """Post-process the generated data (variants use it to remove telemetry). Must not use the shared RNG."""
+        return dataset, ground_truth
 
     @abstractmethod
     def incident_report(self) -> IncidentReport: ...

@@ -59,5 +59,7 @@
     "Add a dead-letter exchange and a max delivery count to order.created.",
     "Fix fulfilment-worker to handle orders without line items.",
     "Monitor queue_depth and consume_rate until the backlog is drained."
-  ]
+  ],
+  "case_type": "standard",
+  "expected_conclusion": "root_cause_identified"
 }

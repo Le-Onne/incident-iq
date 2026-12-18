@@ -58,5 +58,7 @@
     "Lower the provider timeout and add a slow-call threshold to the circuit breaker.",
     "Alert on provider.authorize latency separately from payment-service latency.",
     "Monitor checkout latency and payment error rate to confirm recovery."
-  ]
+  ],
+  "case_type": "standard",
+  "expected_conclusion": "root_cause_identified"
 }

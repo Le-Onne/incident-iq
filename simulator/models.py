@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -241,6 +241,10 @@ class IncorrectConclusion(_Model):
     why_wrong: str
 
 
+CaseType = Literal["standard", "straightforward", "multi_factor", "misleading", "missing_data", "inconclusive"]
+ExpectedConclusion = Literal["root_cause_identified", "insufficient_evidence"]
+
+
 class ExpectedDiagnosis(_Model):
     """Hand-authored answer key, committed to evaluation/scenarios/."""
 
@@ -258,6 +262,12 @@ class ExpectedDiagnosis(_Model):
     distractors: list[str]
     incorrect_conclusions: list[IncorrectConclusion]
     recommended_actions: list[str]
+    case_type: CaseType = Field(
+        "standard", description="standard, straightforward, multi_factor, misleading, missing_data or inconclusive")
+    expected_conclusion: ExpectedConclusion = Field(
+        "root_cause_identified",
+        description="insufficient_evidence when the data cannot single out the cause, so a correct "
+                    "investigation must not commit to one (root_cause still records what really happened).")
 
 
 class GroundTruth(_Model):

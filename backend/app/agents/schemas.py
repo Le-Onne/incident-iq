@@ -23,6 +23,21 @@ EvidenceSourceName = Literal["logs", "metrics", "traces", "deployments", "depend
 HypothesisStatus = Literal["open", "supported", "refuted", "inconclusive"]
 Conclusion = Literal["root_cause_identified", "probable_cause", "insufficient_evidence"]
 
+# Root-cause categories the model is asked to use, so conclusions can be compared across runs.
+ROOT_CAUSE_CATEGORIES = (
+    "database_connection_exhaustion",
+    "database_server_overload",
+    "deployment_regression",
+    "downstream_dependency_latency",
+    "resource_exhaustion",
+    "queue_backlog",
+    "network_failure",
+    "traffic_spike",
+    "configuration_error",
+    "certificate_error",
+    "application_bug",
+)
+
 
 class _Model(BaseModel):
     model_config = ConfigDict(extra="forbid")

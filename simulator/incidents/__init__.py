@@ -15,11 +15,18 @@ SCENARIOS: dict[str, type[Scenario]] = {
 }
 
 
+# Imported after SCENARIOS: variants subclass the core scenarios.
+from simulator.incidents.variants import VARIANTS  # noqa: E402
+
+# The six core scenarios plus 30 evaluation variants (Phase 6).
+ALL_SCENARIOS: dict[str, type[Scenario]] = {**SCENARIOS, **VARIANTS}
+
+
 def get_scenario(scenario_id: str) -> Scenario:
     try:
-        return SCENARIOS[scenario_id]()
+        return ALL_SCENARIOS[scenario_id]()
     except KeyError:
-        raise KeyError(f"unknown scenario {scenario_id!r}; known: {sorted(SCENARIOS)}") from None
+        raise KeyError(f"unknown scenario {scenario_id!r}; known: {sorted(ALL_SCENARIOS)}") from None
 
 
-__all__ = ["SCENARIOS", "Scenario", "get_scenario"]
+__all__ = ["ALL_SCENARIOS", "SCENARIOS", "VARIANTS", "Scenario", "get_scenario"]
