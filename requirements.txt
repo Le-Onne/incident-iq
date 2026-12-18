@@ -1,0 +1,10 @@
+# Phase 1: simulator
+pydantic>=2.7,<3
+
+# Later phases (uncomment as they land)
+# fastapi>=0.115
+# uvicorn[standard]>=0.30
+# langgraph>=0.2
+# anthropic>=0.40
+# psycopg[binary]>=3.2
+# sqlalchemy>=2.0

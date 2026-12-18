@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# IncidentIQ: generated simulator output (regenerate with `python -m simulator generate --all`)
+evaluation/datasets/*
+!evaluation/datasets/README.md
+evaluation/results/*
+!evaluation/results/.gitkeep
