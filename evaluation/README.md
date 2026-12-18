@@ -68,7 +68,10 @@ Demo mode (Phase 5) reads the answer keys, so the runner refuses any model whose
 It needs `ANTHROPIC_API_KEY` in `.env` (or `ant auth login`). Each investigation makes several Claude calls with
 tool use. **Rough cost, an estimate and not measured yet: about $1-3 per scenario with the default model, so
 roughly $40-100 for all 36.** Start with `--limit 3`; the run prints the estimated cost of each case, and
-`--budget-usd` stops a run once the estimate passes the budget.
+`--budget-usd` stops a run once the estimate passes the budget. `MAX_COST_USD` in `.env` also caps each
+investigation. For a cheap run set `ANTHROPIC_MODEL=claude-haiku-5-5` (list price $0.10 / $0.50 per million
+tokens, about 40 times cheaper than Opus); results are saved per system, so publish a Haiku run under its own
+name with `--out evaluation/results/agent-haiku`.
 
 ## Limitations
 

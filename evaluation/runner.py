@@ -15,6 +15,7 @@ from typing import Protocol
 from backend.app.agents.config import AgentSettings
 from backend.app.agents.graph import run_investigation
 from backend.app.agents.llm import LLMClient
+from backend.app.agents.pricing import PRICES, request_cost
 from backend.app.database import IncidentRepository, init_schema, make_engine, session_factory
 from backend.app.services import TelemetryStore
 from evaluation.baseline import RuleBasedBaseline
@@ -30,25 +31,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SCENARIOS_DIR = REPO_ROOT / "evaluation" / "scenarios"
 RESULTS_DIR = REPO_ROOT / "evaluation" / "results"
 
-# USD per million tokens: input, output, cache read, cache write (5-minute). Used only for cost estimates.
-PRICES = {
-    "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
-    "claude-fable-5-2": (8.00, 40.00, 0.20, 10.00),
-    "claude-sonnet-5-5": (3.00, 15.00, 0.30, 3.75),
-}
-
-
 class EvaluationError(RuntimeError):
     pass
 
 
 def estimate_cost(model: str, input_tokens: int, output_tokens: int, cache_read: int, cache_write: int) -> float | None:
-    price = PRICES.get(model)
-    if price is None:
+    """Cost from run totals, at the short-prompt price. The agent's own per-request estimate is used when present."""
+    cost = request_cost(model, max(0, input_tokens - cache_read - cache_write), output_tokens, 0, 0)
+    if cost is None:
         return None
-    inp, out, read, write = price
-    uncached = max(0, input_tokens - cache_read - cache_write)
-    return round((uncached * inp + output_tokens * out + cache_read * read + cache_write * write) / 1e6, 4)
+    price = PRICES[model]
+    return round(cost + (cache_read * price.cache_read + cache_write * price.cache_write) / 1e6, 4)
+
+
+def _cost(llm, read: int, write: int) -> float | None:
+    u = llm.usage
+    if getattr(u, "cost_usd", None):
+        return round(u.cost_usd, 4)
+    return estimate_cost(llm.model, u.input_tokens, u.output_tokens, read, write)
 
 
 class System(Protocol):
@@ -89,8 +89,7 @@ class AgentSystem:
                 error=f"{type(exc).__name__}: {exc}", llm_calls=u.calls, input_tokens=u.input_tokens,
                 output_tokens=u.output_tokens, cache_read_tokens=getattr(u, "cache_read_tokens", 0),
                 cache_write_tokens=getattr(u, "cache_write_tokens", 0),
-                cost_usd=estimate_cost(llm.model, u.input_tokens, u.output_tokens,
-                                       getattr(u, "cache_read_tokens", 0), getattr(u, "cache_write_tokens", 0)),
+                cost_usd=_cost(llm, getattr(u, "cache_read_tokens", 0), getattr(u, "cache_write_tokens", 0)),
                 duration_seconds=round(time.monotonic() - started, 2))
         report, u = result.report, llm.usage
         pc = report.probable_cause
@@ -103,7 +102,7 @@ class AgentSystem:
             tool_calls=report.stats.tool_calls, tool_errors=report.stats.tool_errors,
             tool_budget=report.stats.tool_budget, llm_calls=report.stats.llm_calls,
             input_tokens=u.input_tokens, output_tokens=u.output_tokens, cache_read_tokens=read,
-            cache_write_tokens=write, cost_usd=estimate_cost(llm.model, u.input_tokens, u.output_tokens, read, write),
+            cache_write_tokens=write, cost_usd=_cost(llm, read, write),
             duration_seconds=round(time.monotonic() - started, 2), warnings=report.warnings)
 
 

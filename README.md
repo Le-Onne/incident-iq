@@ -148,7 +148,12 @@ python -m backend.app.agents investigate --scenario deployment_regression_001 --
 It prints the report and saves it with the evidence, hypotheses and every tool call to
 `evaluation/results/runs/`. Each run calls the Claude API and is billed to your account.
 
-**Credentials.** Copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY` (or sign in with `ant auth login`).
+**Credentials and cost.** Copy `.env.example` to `.env` and set `ANTHROPIC_API_KEY` (or sign in with
+`ant auth login`). `ANTHROPIC_MODEL` picks the model: `claude-haiku-5-5` is by far the cheapest and fine for
+trying things out; the default `claude-opus-5-5` investigates more carefully. `MAX_COST_USD` stops an
+investigation once its estimated cost passes the cap (`--max-cost-usd` on the command line does the same), and
+each run prints its token use and estimated cost. Estimates use list prices in
+[`backend/app/agents/pricing.py`](backend/app/agents/pricing.py); your invoice is the authority.
 `.env` is git-ignored. The tests never call the API: they drive the graph with a scripted LLM
 ([`backend/app/agents/testing.py`](backend/app/agents/testing.py)) that makes real tool calls on the simulated data.
 

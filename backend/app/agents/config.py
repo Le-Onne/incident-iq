@@ -24,6 +24,8 @@ class AgentSettings(BaseModel):
     confidence_threshold: float = Field(0.8, ge=0, le=1, description="Stop investigating once a hypothesis "
                                                                      "is supported at least this strongly.")
     max_tokens: int = 16000
+    max_cost_usd: float | None = Field(None, gt=0, description="Stop the run once its estimated cost passes "
+                                                               "this many US dollars.")
 
     @classmethod
     def from_env(cls) -> AgentSettings:
@@ -32,4 +34,5 @@ class AgentSettings(BaseModel):
             effort=os.environ.get("ANTHROPIC_EFFORT") or "high",
             max_iterations=_int("MAX_INVESTIGATION_ITERATIONS", 3),
             max_tool_calls=_int("MAX_TOOL_CALLS", 40),
+            max_cost_usd=float(os.environ["MAX_COST_USD"]) if os.environ.get("MAX_COST_USD", "").strip() else None,
         )

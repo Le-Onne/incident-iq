@@ -15,7 +15,7 @@ from typing import Any
 from backend.app.agents import prompts
 from backend.app.agents.config import AgentSettings
 from backend.app.agents.executor import ToolExecutor
-from backend.app.agents.llm import LLMAPIError, LLMClient, LLMError
+from backend.app.agents.llm import LLMAPIError, LLMBudgetExceeded, LLMClient, LLMError
 from backend.app.agents.report import build_report
 from backend.app.agents.schemas import (
     Evidence,
@@ -47,8 +47,9 @@ def _step_failed(node: str, exc: Exception) -> str:
 
 
 def _recoverable(exc: Exception) -> bool:
-    """A bad answer from the model (schema, refusal, length) degrades the run; an API failure stops it."""
-    return isinstance(exc, LLMError) and not isinstance(exc, LLMAPIError)
+    """A bad answer from the model (schema, refusal, length) degrades the run; an API failure or the
+    spending cap stops it."""
+    return isinstance(exc, LLMError) and not isinstance(exc, (LLMAPIError, LLMBudgetExceeded))
 
 
 def _incident(state: InvestigationState) -> str:

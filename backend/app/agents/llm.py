@@ -17,6 +17,7 @@ from pydantic import BaseModel, ValidationError
 
 from backend.app.agents.config import AgentSettings
 from backend.app.agents.executor import ScopedExecutor
+from backend.app.agents.pricing import request_cost
 
 log = logging.getLogger("incidentiq.llm")
 
@@ -40,12 +41,17 @@ class LLMAPIError(LLMError):
     """The API call failed after the SDK's own retries (auth, rate limit, overload, network)."""
 
 
+class LLMBudgetExceeded(LLMError):
+    """The run's estimated cost passed MAX_COST_USD; it stops rather than spend more."""
+
+
 class Usage(BaseModel):
     calls: int = 0
     input_tokens: int = 0  # all input, including cache reads and writes
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    cost_usd: float | None = 0.0  # estimated from list prices; None when the model has no known price
 
 
 class LLMClient(Protocol):
@@ -109,7 +115,14 @@ class AnthropicLLM:
             self.usage.input_tokens += (getattr(usage, "input_tokens", 0) or 0) + read + write
             self.usage.cache_read_tokens += read
             self.usage.cache_write_tokens += write
-            self.usage.output_tokens += getattr(usage, "output_tokens", 0) or 0
+            out = getattr(usage, "output_tokens", 0) or 0
+            self.usage.output_tokens += out
+            cost = request_cost(getattr(response, "model", None) or self.model,
+                                getattr(usage, "input_tokens", 0) or 0, out, read, write)
+            self.usage.cost_usd = None if cost is None or self.usage.cost_usd is None else self.usage.cost_usd + cost
+        cap = self.settings.max_cost_usd
+        if cap is not None and self.usage.cost_usd is not None and self.usage.cost_usd > cap:
+            raise LLMBudgetExceeded(f"estimated cost ${self.usage.cost_usd:.4f} passed MAX_COST_USD=${cap:g}")
         return response
 
     def run(self, *, node: str, system: str, prompt: str, output: type[T],
