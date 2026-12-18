@@ -79,7 +79,20 @@ Six boxes that light up as the investigator moves through its steps:
     failure.
 
   The bar shows the confidence. Long text has a **Show more** link.
-- **Metric charts**: graphs of the affected service. The marker shows when the problem was spotted.
+- **The service window** (its title is the service's name, for example `api-gateway`, followed by
+  "window 13:00-14:30 UTC"): health graphs for the service named in the incident report, the one where users
+  felt the problem. The "window" is the 90 minutes of data the investigator can see. There are three graphs:
+  - **request_rate**: how many requests per second the service gets. A flat line means normal traffic, so the
+    problem isn't a sudden rush of users.
+  - **error_rate**: the share of requests that fail (0.38 means 38%). A jump here is the outage.
+  - **latency_p99_ms**: how slow the slowest 1% of requests are, in milliseconds (5000 = 5 seconds).
+
+  The big number at the top right of each graph is the latest value. **min** and **max** are the lowest and
+  highest values in the window. The **red dashed line** is when the problem was spotted.
+
+  This service is where the pain shows up, not always where it starts. api-gateway is the front door every
+  request goes through, so it shows errors whenever something behind it breaks, like payments or the database.
+  The investigator's job is to follow the trail back to the real cause.
 - **What changed first**: a timeline of the earliest unusual things: a *deployment*, a *metric shift* (a
   graph jumping), a *log pattern* (new kinds of messages) or *trace errors*. The cause is usually near the
   top, but not always.
