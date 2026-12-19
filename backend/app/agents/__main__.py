@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 
 from backend.app.agents.config import AgentSettings
 from backend.app.agents.graph import run_investigation
-from backend.app.agents.llm import AnthropicLLM, LLMClient, LLMError
+from backend.app.agents.llm import AnthropicLLM, LLMAPIError, LLMBudgetExceeded, LLMClient, LLMError
 from backend.app.agents.report import render_markdown
 from backend.app.database import IncidentRepository, init_schema, make_engine, session_factory
 from backend.app.services.backends import (
@@ -76,6 +76,8 @@ def main(argv: list[str] | None = None) -> int:
     inv = sub.add_parser("investigate", help="Investigate one scenario with Claude")
     inv.add_argument("--scenario", required=True, choices=sorted(SCENARIOS))
     inv.add_argument("--seed", type=int, default=None)
+    inv.add_argument("--max-cost-usd", type=float, default=None,
+                     help="stop once the estimated cost passes this (default: $MAX_COST_USD, else no cap)")
     inv.add_argument("--model", default=None, help="Claude model id (default: $ANTHROPIC_MODEL or claude-opus-5-5)")
     inv.add_argument("--effort", default=None, choices=["low", "medium", "high", "xhigh", "max"])
     inv.add_argument("--max-iterations", type=int, default=None)
@@ -105,7 +107,8 @@ def main(argv: list[str] | None = None) -> int:
 
     settings = AgentSettings.from_env()
     overrides = {k: v for k, v in {"model": args.model, "effort": args.effort, "max_iterations": args.max_iterations,
-                                   "max_tool_calls": args.max_tool_calls}.items() if v is not None}
+                                   "max_tool_calls": args.max_tool_calls,
+                                   "max_cost_usd": args.max_cost_usd}.items() if v is not None}
     settings = settings.model_copy(update=overrides)
 
     dataset, _ground_truth = generate(get_scenario(args.scenario), seed=args.seed)
@@ -124,7 +127,13 @@ def main(argv: list[str] | None = None) -> int:
         llm = make_llm(settings)
         print(f"Investigating {dataset.incident.id} with {settings.model} "
               f"(up to {settings.max_iterations} rounds, {settings.max_tool_calls} tool calls)...", file=sys.stderr)
-        result = run_investigation(telemetry, repo, llm, settings)
+        try:
+            result = run_investigation(telemetry, repo, llm, settings)
+        except LLMAPIError as err:
+            raise (err.__cause__ or err) from None  # report the underlying API error below
+    except LLMBudgetExceeded as err:
+        print(f"Stopped to stay within your spending cap: {err}", file=sys.stderr)
+        return 4
     except anthropic.AuthenticationError:
         print(KEY_HELP, file=sys.stderr)
         return 2

@@ -29,6 +29,7 @@ healthy components and flat traffic rule things out.
 - If the evidence does not single out a cause, say so. "Insufficient evidence" is an acceptable answer; a \
 confident wrong answer is not.
 - You never change the system. Any action you recommend is for a human to approve.
+- Write summaries, hypotheses and reasoning in short, plain sentences a tired on-call engineer can read at a glance. Keep the detail (numbers, times, record ids) in evidence observations, and point to it by E# id.
 
 All times are UTC. Answer in the JSON format requested."""
 
@@ -169,7 +170,7 @@ ROOT CAUSE ANALYSIS:
 {analysis}
 
 Step: write the incident report for the on-call engineer. Use only the evidence and analysis above.
-- summary: what happened, the conclusion and how sure we are.
+- summary: two or three short, plain sentences: what is broken, the likely cause, how sure we are.
 - confirmed_evidence_ids: the E# facts that matter for the conclusion, most important first.
 - timeline: key events in time order, each citing E# ids.
 - recommended_actions: concrete next steps (mitigation, verification, prevention). They are suggestions \

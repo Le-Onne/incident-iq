@@ -17,18 +17,24 @@ import {
   SeverityBadge,
   StatusPill,
 } from "../components/Badges";
+import { Brief } from "../components/Brief";
 import { MetricChart } from "../components/MetricChart";
 import { duration, pct, STEP_LABELS, STEPS, utcDateTime, utcTime, words } from "../format";
 
 type Tab = "overview" | "evidence" | "hypotheses" | "report" | "tools";
 
-export function IncidentDetailPage({ incidentId, health }: { incidentId: string; health: Health | null }) {
+const TABS: Tab[] = ["overview", "evidence", "hypotheses", "report", "tools"];
+
+export function IncidentDetailPage({ incidentId, health, initialTab }: {
+  incidentId: string; health: Health | null; initialTab?: string;
+}) {
   const [incident, setIncident] = useState<IncidentDetail | null>(null);
   const [run, setRun] = useState<Investigation | null>(null);
   const [events, setEvents] = useState<ApiEvent[]>([]);
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
   const [signals, setSignals] = useState<SignalsResponse | null>(null);
-  const [tab, setTab] = useState<Tab>("overview");
+  // #/incidents/<id>/<tab> opens a tab directly, so a tab can be linked to
+  const [tab, setTab] = useState<Tab>(TABS.includes(initialTab as Tab) ? (initialTab as Tab) : "overview");
   const [error, setError] = useState<string | null>(null);
   const [restarting, setRestarting] = useState(false);
   const [, tick] = useState(0);
@@ -264,7 +270,7 @@ function ConclusionCard({ run }: { run: Investigation }) {
       </h2>
       {cause ? (
         <>
-          <p className="cause">{cause.summary}</p>
+          <Brief className="cause" text={cause.summary} />
           <div className="meta">
             <span>{words(cause.category)}</span>
             <span className="mono">{cause.service}{cause.component ? ` / ${cause.component}` : ""}</span>
@@ -273,7 +279,7 @@ function ConclusionCard({ run }: { run: Investigation }) {
           <div className="confidence"><div style={{ width: pct(cause.confidence) }} /></div>
         </>
       ) : (
-        <p>{report.summary}</p>
+        <Brief text={report.summary} />
       )}
     </section>
   );
@@ -312,7 +318,7 @@ export function EvidencePanel({ run }: { run: Investigation | null }) {
   if (!run?.evidence.length) return <Empty run={run} what="evidence" />;
   return (
     <section className="panel">
-      <table className="table">
+      <div className="table-wrap"><table className="table evidence">
         <thead>
           <tr><th>ID</th><th>Source</th><th>Service</th><th>Observation</th><th>Records</th><th>By</th></tr>
         </thead>
@@ -328,7 +334,7 @@ export function EvidencePanel({ run }: { run: Investigation | null }) {
                   <div className="small warn-text">unverified ids: {e.unverified_record_ids.join(", ")}</div>
                 )}
               </td>
-              <td className="mono small records">
+              <td className="mono small records" title={e.record_ids.join(", ")}>
                 {e.record_ids.slice(0, 4).join(", ")}
                 {e.record_ids.length > 4 && ` +${e.record_ids.length - 4}`}
               </td>
@@ -336,7 +342,7 @@ export function EvidencePanel({ run }: { run: Investigation | null }) {
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </section>
   );
 }
@@ -354,7 +360,7 @@ export function HypothesesPanel({ run }: { run: Investigation | null }) {
             <span className="conf">confidence {pct(h.confidence)}</span>
           </header>
           <p className="statement">{h.statement}</p>
-          {h.reasoning && <p className="muted">{h.reasoning}</p>}
+          {h.reasoning && <Brief className="muted" text={h.reasoning} sentences={1} />}
           <div className="refs small">
             {h.supporting_evidence.length > 0 && <span>supports: <span className="mono">{h.supporting_evidence.join(", ")}</span></span>}
             {h.contradicting_evidence.length > 0 && <span>contradicts: <span className="mono">{h.contradicting_evidence.join(", ")}</span></span>}
@@ -378,7 +384,7 @@ export function ReportPanel({ run }: { run: Investigation | null }) {
     <div className="report">
       <section className="panel">
         <h2>Summary <ConclusionBadge conclusion={report.conclusion} /></h2>
-        <p>{report.summary}</p>
+        <Brief text={report.summary} />
         {report.probable_cause && report.probable_cause.causal_chain.length > 0 && (
           <>
             <h3>Causal chain</h3>
@@ -468,7 +474,7 @@ function ToolsPanel({ run }: { run: Investigation | null }) {
   if (!run?.tool_calls.length) return <Empty run={run} what="tool calls" />;
   return (
     <section className="panel">
-      <table className="table">
+      <div className="table-wrap"><table className="table tools">
         <thead><tr><th>#</th><th>Step</th><th>Tool</th><th>Arguments</th><th>Result</th></tr></thead>
         <tbody>
           {run.tool_calls.map((c, i) => (
@@ -476,12 +482,17 @@ function ToolsPanel({ run }: { run: Investigation | null }) {
               <td className="muted">{i + 1}</td>
               <td className="small">{STEP_LABELS[c.node] ?? c.node}</td>
               <td className="mono">{c.tool}</td>
-              <td className="mono small args">{JSON.stringify(c.arguments)}</td>
+              <td className="small args" title={JSON.stringify(c.arguments, null, 2)}>
+                {Object.entries(c.arguments).map(([k, v]) => (
+                  <div key={k} className="arg"><span className="arg-key">{k}</span>{" "}
+                    <span className="mono">{typeof v === "string" ? v : JSON.stringify(v)}</span></div>
+                ))}
+              </td>
               <td className={c.ok ? "small" : "small warn-text"}>{c.ok ? c.summary : c.error}</td>
             </tr>
           ))}
         </tbody>
-      </table>
+      </table></div>
     </section>
   );
 }

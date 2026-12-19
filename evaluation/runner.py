@@ -15,6 +15,7 @@ from typing import Protocol
 from backend.app.agents.config import AgentSettings
 from backend.app.agents.graph import run_investigation
 from backend.app.agents.llm import LLMClient
+from backend.app.agents.pricing import PRICES, request_cost
 from backend.app.database import IncidentRepository, init_schema, make_engine, session_factory
 from backend.app.services import TelemetryStore
 from evaluation.baseline import RuleBasedBaseline
@@ -30,25 +31,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 SCENARIOS_DIR = REPO_ROOT / "evaluation" / "scenarios"
 RESULTS_DIR = REPO_ROOT / "evaluation" / "results"
 
-# USD per million tokens: input, output, cache read, cache write (5-minute). Used only for cost estimates.
-PRICES = {
-    "claude-opus-5-5": (4.00, 20.00, 0.20, 5.00),
-    "claude-fable-5-2": (8.00, 40.00, 0.20, 10.00),
-    "claude-sonnet-5-5": (3.00, 15.00, 0.30, 3.75),
-}
-
-
 class EvaluationError(RuntimeError):
     pass
 
 
 def estimate_cost(model: str, input_tokens: int, output_tokens: int, cache_read: int, cache_write: int) -> float | None:
-    price = PRICES.get(model)
-    if price is None:
+    """Cost from run totals, at the short-prompt price. The agent's own per-request estimate is used when present."""
+    cost = request_cost(model, max(0, input_tokens - cache_read - cache_write), output_tokens, 0, 0)
+    if cost is None:
         return None
-    inp, out, read, write = price
-    uncached = max(0, input_tokens - cache_read - cache_write)
-    return round((uncached * inp + output_tokens * out + cache_read * read + cache_write * write) / 1e6, 4)
+    price = PRICES[model]
+    return round(cost + (cache_read * price.cache_read + cache_write * price.cache_write) / 1e6, 4)
+
+
+def _cost(llm, read: int, write: int) -> float | None:
+    u = llm.usage
+    if getattr(u, "cost_usd", None):
+        return round(u.cost_usd, 4)
+    return estimate_cost(llm.model, u.input_tokens, u.output_tokens, read, write)
 
 
 class System(Protocol):
@@ -89,8 +89,7 @@ class AgentSystem:
                 error=f"{type(exc).__name__}: {exc}", llm_calls=u.calls, input_tokens=u.input_tokens,
                 output_tokens=u.output_tokens, cache_read_tokens=getattr(u, "cache_read_tokens", 0),
                 cache_write_tokens=getattr(u, "cache_write_tokens", 0),
-                cost_usd=estimate_cost(llm.model, u.input_tokens, u.output_tokens,
-                                       getattr(u, "cache_read_tokens", 0), getattr(u, "cache_write_tokens", 0)),
+                cost_usd=_cost(llm, getattr(u, "cache_read_tokens", 0), getattr(u, "cache_write_tokens", 0)),
                 duration_seconds=round(time.monotonic() - started, 2))
         report, u = result.report, llm.usage
         pc = report.probable_cause
@@ -103,7 +102,7 @@ class AgentSystem:
             tool_calls=report.stats.tool_calls, tool_errors=report.stats.tool_errors,
             tool_budget=report.stats.tool_budget, llm_calls=report.stats.llm_calls,
             input_tokens=u.input_tokens, output_tokens=u.output_tokens, cache_read_tokens=read,
-            cache_write_tokens=write, cost_usd=estimate_cost(llm.model, u.input_tokens, u.output_tokens, read, write),
+            cache_write_tokens=write, cost_usd=_cost(llm, read, write),
             duration_seconds=round(time.monotonic() - started, 2), warnings=report.warnings)
 
 
@@ -221,7 +220,7 @@ def render_markdown(summary: Summary, scores: list[CaseScore], stopped: str | No
            f"Run {s.created_at:%Y-%m-%d %H:%M} UTC on {s.scenarios} scenarios "
            f"({s.answerable} answerable, {s.inconclusive} inconclusive).", ""]
     if stopped:
-        out += [f"**Partial run:** {stopped}.", ""]
+        out += [f"**Partial run:** {stopped.rstrip('.')}.", ""]
     out += [
         "| Metric | Value |", "| --- | --- |",
         f"| Root-cause accuracy | {_pct(s.root_cause_accuracy)} |",
@@ -267,3 +266,40 @@ def default_out_dir(system: str, partial: bool) -> Path:
     if not partial:
         return RESULTS_DIR / system
     return RESULTS_DIR / "runs" / f"{system}-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}"
+
+
+def combine(run_dirs: list[Path], out_dir: Path, note: str | None = None) -> RunResult:
+    """Merge several partial runs of the same system into one result, re-scoring each saved diagnosis.
+
+    Nothing is re-run: the diagnoses are the ones the runs recorded. A scenario that appears in more than one
+    run keeps its latest diagnosis.
+    """
+    by_id: dict[str, Diagnosis] = {}
+    for d in run_dirs:
+        for line in (d / "cases.jsonl").read_text(encoding="utf-8").splitlines():
+            if line.strip():
+                diagnosis = Diagnosis.model_validate(json.loads(line)["diagnosis"])
+                by_id[diagnosis.scenario_id] = diagnosis
+    if not by_id:
+        raise EvaluationError("no cases found in the given runs")
+    systems = {(d.system, d.model) for d in by_id.values()}
+    if len(systems) != 1:
+        raise EvaluationError(f"runs mix systems or models: {sorted(systems)}")
+    diagnoses = [by_id[sid] for sid in sorted(by_id)]
+    scores = []
+    for d in diagnoses:
+        case = load_case(d.scenario_id)
+        scores.append(score_case(d, case.expected, case.truth))
+    system, model = systems.pop()
+    summary = summarise(system, model, scores).model_copy(update={
+        "total_input_tokens": sum(d.input_tokens for d in diagnoses),
+        "total_output_tokens": sum(d.output_tokens for d in diagnoses),
+    })
+    out_dir.mkdir(parents=True, exist_ok=True)
+    with (out_dir / "cases.jsonl").open("w", encoding="utf-8") as f:
+        for d, sc in zip(diagnoses, scores):
+            f.write(json.dumps({"diagnosis": d.model_dump(mode="json"), "score": sc.model_dump(mode="json")}) + "\n")
+    (out_dir / "summary.json").write_text(summary.model_dump_json(indent=2) + "\n", encoding="utf-8")
+    (out_dir / "report.md").write_text(render_markdown(summary, scores, note), encoding="utf-8")
+    return RunResult(diagnoses, scores, summary, out_dir, note)
+

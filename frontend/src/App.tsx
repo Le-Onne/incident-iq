@@ -25,10 +25,10 @@ export function App() {
     setPath(to);
   };
 
-  const incidentMatch = path.match(/^\/incidents\/([\w-]+)/);
+  const incidentMatch = path.match(/^\/incidents\/([\w-]+)(?:\/(\w+))?/);
   let page;
   if (path === "/new") page = <NewIncidentPage navigate={navigate} health={health} />;
-  else if (incidentMatch) page = <IncidentDetailPage incidentId={incidentMatch[1]} health={health} />;
+  else if (incidentMatch) page = <IncidentDetailPage key={incidentMatch[1]} incidentId={incidentMatch[1]} health={health} initialTab={incidentMatch[2]} />;
   else page = <IncidentsPage navigate={navigate} />;
 
   return (
