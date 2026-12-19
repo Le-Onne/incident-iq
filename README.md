@@ -74,7 +74,7 @@ returned by a tool, downgrades conclusions the evidence doesn't support, and nev
 | 3 | LangGraph investigation engine (Planner → Evidence Collector → Hypothesis Generator → Investigator → Root Cause Analyzer → Report Generator) | done |
 | 4 | Observability: Prometheus, OpenTelemetry Collector, Docker Compose; `correlate_signals`; four more incident types | done |
 | 5 | FastAPI service with live progress (Server-Sent Events), React dashboard, demo mode without an API key | done |
-| 6 | Evaluation: 30-40 scenarios, root-cause accuracy, evidence precision/recall, false conclusion rate, tool efficiency, latency, vs. a rule-based baseline | **in progress** (this PR) |
+| 6 | Evaluation: 30-40 scenarios, root-cause accuracy, evidence precision/recall, false conclusion rate, tool efficiency, latency, vs. a rule-based baseline | done |
 
 ### Evaluation results
 
